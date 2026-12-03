@@ -51,8 +51,9 @@ build_options = {
     "include_files": [
         ("../LICENSE", "LICENSE"),
         ("../schema.json", "schema.json"),
-        ("../MEDIA_V2_GUIDE.md", "MEDIA_V2_GUIDE.md"),
-        ("../MEDIA_VISUALIZER_LABEL_GUIDE.md", "MEDIA_VISUALIZER_LABEL_GUIDE.md"),
+        ("../docs/MEDIA_V2_GUIDE.md", "MEDIA_V2_GUIDE.md"),
+        ("../docs/MEDIA_V2_NATIVE_AUDIO.md", "MEDIA_V2_NATIVE_AUDIO.md"),
+        ("../docs/MEDIA_VISUALIZER_LABEL_GUIDE.md", "MEDIA_VISUALIZER_LABEL_GUIDE.md"),
         (icon_png, "assets/images/app_icon.png"),
         ("assets/images/app_transparent.png", "assets/images/app_transparent.png"),
         ("assets/images/media.png", "assets/images/media.png"),

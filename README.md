@@ -7,6 +7,8 @@ This fork adds two related media features:
 
 Media V2's popup design and motion are inspired by the media widget in [Serpantinum Shell](https://github.com/ilyamiro/serpantinum).
 
+[Build and run this fork on Windows](#4-build-and-run-this-fork).
+
 ### 2. Main features
 
 **Media V2**
@@ -29,9 +31,27 @@ Media V2's popup design and motion are inspired by the media widget in [Serpanti
 
 ### 3. Guides
 
-- [Media V2 guide](MEDIA_V2_GUIDE.md)
+- [Media V2 guide](docs/MEDIA_V2_GUIDE.md)
 - [Install and use the Media V2 native audio processor](docs/MEDIA_V2_NATIVE_AUDIO.md)
-- [Media Visualizer Label guide](MEDIA_VISUALIZER_LABEL_GUIDE.md)
+- [Media Visualizer Label guide](docs/MEDIA_VISUALIZER_LABEL_GUIDE.md)
+
+### 4. Build and run this fork
+
+GitHub Actions packages this fork for Windows x64. Install Git and x64 Python 3.14 or later to build locally. The PowerShell example uses Python 3.14.
+
+```powershell
+git clone https://github.com/PhamCarrot/yasb.git
+Set-Location yasb
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[packaging]"
+Set-Location src
+..\.venv\Scripts\python.exe build.py build
+.\dist\yasb.exe
+```
+
+The build outputs `src\dist\yasb.exe` and its supporting files. Use the [Media V2 guide](docs/MEDIA_V2_GUIDE.md#example-configuration) to add the widget to your bar and the [Media Visualizer Label guide](docs/MEDIA_VISUALIZER_LABEL_GUIDE.md) to add track details to Audio Visualizer.
+
+The MSI downloads and package manager commands below install upstream YASB from `amnweb/yasb`. Use the build steps above for this fork's media features.
 
 ---
 
@@ -49,7 +69,7 @@ Media V2's popup design and motion are inspired by the media widget in [Serpanti
 </p>
 
 <h3 align="center">
-  <a href="https://github.com/amnweb/yasb/wiki/Installation">Installation</a>
+  <a href="https://github.com/amnweb/yasb/wiki/Installation">Upstream installation</a>
   <span> · </span>
   <a href="https://github.com/amnweb/yasb/wiki">Documentation</a>
   <span> · </span>
@@ -61,7 +81,7 @@ Media V2's popup design and motion are inspired by the media widget in [Serpanti
 </h3>
 <br/><br/>
 
-## 📋 Installation
+## 📋 Upstream YASB installation
 
 For detailed installation instructions and system requirements, visit the [installation docs](https://github.com/amnweb/yasb/wiki/Installation). 
 But to get started quickly, choose one of the installation methods below:
@@ -111,8 +131,8 @@ choco install yasb
 ```
 </details>
  
-## 💻 Demo
-![Dark Themea](https://raw.githubusercontent.com/amnweb/yasb/main/docs/assets/readme/demo-dark.jpg)
+## 💻 Upstream YASB demo
+![Dark Theme](https://raw.githubusercontent.com/amnweb/yasb/main/docs/assets/readme/demo-dark.jpg)
 ![Light Theme](https://raw.githubusercontent.com/amnweb/yasb/main/docs/assets/readme/demo-light.jpg)
 
 
@@ -188,11 +208,3 @@ Thanks to our amazing contributors!
 
 ## 🔑 Code Signing Policy
 Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)
-
-## Media V2 update
-
-The popup has themed Equalizer, Audio and Lyrics tabs. Lyrics lookup follows `popup.lyrics.provider_order` across LRCLIB, NetEase and Better Lyrics, with optional Musixmatch. Better Lyrics is enabled by default. Musixmatch requires an enabled route with an API key. Disabled opt-in routes are removed before lookup.
-
-Dragging an equalizer band after selecting a preset preserves the other bands. Choose **Apply** to save a custom curve. Preset names stay visible during transitions, and scrolling over the tab strip keeps the current tab selected.
-
-To run this fork from source on Windows, build from `src` with `python build.py build`, then launch `dist\yasb.exe`. The build selects resources for the Python architecture. Ordinary presets use Equalizer APO when it is enabled for the selected Windows output. The optional x64 native processor adds adaptive EQ and dynamics. [Media V2 setup](MEDIA_V2_GUIDE.md)
