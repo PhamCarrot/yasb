@@ -1,6 +1,6 @@
 # Media V2 Native Audio Processor
 
-The native audio processor is an optional add-on for the [Media V2](../MEDIA_V2_GUIDE.md) widget. It adds a dynamic equalizer, stereo balance, mono, channel swap and dynamic range control to the popup. It runs inside [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) on the Windows default playback device.
+The native audio processor is an optional add-on for the [Media V2](MEDIA_V2_GUIDE.md) widget. It adds a dynamic equalizer, stereo balance, mono, channel swap and dynamic range control to the popup. It runs inside [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) on the Windows default playback device.
 
 > [!NOTE]
 > The processor is x64 only and is not included in the YASB installer. It works with shared-mode stereo playback at 44.1, 48, 88.2, 96, 176.4 or 192 kHz.
@@ -92,4 +92,4 @@ The Audio tab shows the state of the processor while audio is playing.
 > [!NOTE]
 > Silence also counts as playback, so the status alone does not prove that you hear the processed sound. Use a recording you know to check the result and the left and right channels.
 
-For the equalizer options and Equalizer APO troubleshooting see [Media V2](../MEDIA_V2_GUIDE.md).
+For the equalizer options and Equalizer APO troubleshooting see [Media V2](MEDIA_V2_GUIDE.md).

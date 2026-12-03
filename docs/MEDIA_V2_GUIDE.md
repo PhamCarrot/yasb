@@ -24,9 +24,11 @@ The popup design and motion are inspired by the media widget in [Serpantinum She
 | `controls` | dict | [See below](#controls-options) | Bar transport button options. |
 | `popup` | dict | [See below](#popup-options) | Popup options. |
 | `callbacks` | dict | [See below](#available-callbacks) | Mouse callbacks: `on_left`, `on_middle`, `on_right`. |
-| `keybindings` | list | `[]` | Optional hotkeys. See [Keybindings](docs/Keybindings.md). |
+| `keybindings` | list | `[]` | Optional hotkeys. See the [YASB Keybindings guide](https://github.com/amnweb/yasb/wiki/Keybindings). |
 
 ## Example Configuration
+
+Add the example under the top-level `widgets` mapping in `config.yaml`. Then add `media_v2` to the `left`, `center` or `right` widget list for your bar.
 
 Every option is optional. The example below sets the options that are changed most often.
 
@@ -198,7 +200,7 @@ Styles and the glow are computed once per line and add no work per frame. Only t
 
 ### Lyrics Colors
 
-Like the rest of the widget, lyric colors are set in `styles.css`, on `.media-v2-popup .media-lyrics-view`. The lyrics are painted by the widget, so the per-side colors use `-qproperty-` values, the same convention as the [adaptive bar style](docs/Styling.md#adaptive-bar-style).
+Like the rest of the widget, lyric colors are set in `styles.css`, on `.media-v2-popup .media-lyrics-view`. The lyrics are painted by the widget, so the per-side colors use `-qproperty-` values, the same convention as the [adaptive bar style](https://github.com/amnweb/yasb/wiki/Styling#adaptive-bar-style).
 
 | Property | Default | Description |
 | --- | --- | --- |
@@ -251,7 +253,7 @@ lyrics:
 | `glow_strength` | float | `1.0` | Strength of the glow (0–3). |
 | `framerate` | integer | `60` | Disc update rate in frames per second (15–60). |
 
-The visualizer, rhythm and glow use the same audio capture as the [Audio Visualizer](docs/widgets/%28Widget%29-Audio-Visualizer.md) widget, and only run while the popup is open and media is playing.
+The visualizer, rhythm and glow use the same audio capture as the [Audio Visualizer](https://github.com/amnweb/yasb/wiki/%28Widget%29-Audio-Visualizer) widget, and only run while the popup is open and media is playing.
 
 ## Equalizer Options
 
@@ -265,7 +267,7 @@ The visualizer, rhythm and glow use the same audio capture as the [Audio Visuali
 | `backend` | string | `"visual"` | `"visual"` only moves the sliders. `"equalizer_apo"` changes the sound through Equalizer APO. |
 | `apo` | dict | [See below](#equalizer-apo-options) | Equalizer APO options. |
 
-Preset buttons apply immediately. Dragging a band switches to `Custom` and shows an **Apply** button. The change is saved when you click it, and discarded if you close the popup or leave the Equalizer tab.
+Preset buttons apply immediately. Dragging a band switches to `Custom`, keeps all other gains, and shows **Apply**. With Equalizer APO enabled, click **Apply** to save the curve. Closing the popup or leaving the Equalizer tab discards the draft.
 
 ### Preset Motion Options
 
@@ -294,7 +296,7 @@ equalizer:
 | --- | --- | --- | --- |
 | `enabled` | boolean | `false` | Allow Media V2 to write its Equalizer APO configuration. |
 | `target_device` | string | `"default"` | Device to equalize. Only `"default"`, the Windows default playback device, is supported. |
-| `processor` | string | `"graphic_eq"` | `"graphic_eq"` writes a 10-band GraphicEQ. `"native"` uses the optional [native audio processor](https://github.com/PhamCarrot/yasb/blob/main/docs/MEDIA_V2_NATIVE_AUDIO.md). |
+| `processor` | string | `"graphic_eq"` | `"graphic_eq"` writes a 10-band GraphicEQ. `"native"` uses the optional [native audio processor](MEDIA_V2_NATIVE_AUDIO.md). |
 | `native_library` | string | `""` | Absolute path to the native processor DLL. Used when `processor` is `"native"`. |
 | `native_sha256` | string | `""` | SHA-256 of the DLL, as 64 lowercase hex characters. The DLL is rejected if the hash does not match. |
 | `auto_preamp` | boolean | `true` | Lower the preamp by the largest positive band gain to avoid clipping. |
@@ -312,7 +314,7 @@ Include: yasb-media-v2-eq.txt
 > [!NOTE]
 > **Saved** means the file was written, not that Equalizer APO is active on the device. If a preset sounds unchanged, open the Equalizer APO Device Selector, select the playback device shown in the popup and restart when asked. Other Equalizer APO filters, including Peace, stay active and stack with the Media V2 curve.
 
-The Audio tab (balance, mono, channel swap and dynamic range) and the **Dynamic** equalizer only work with `processor: "native"`. See [Media V2 Native Audio Processor](https://github.com/PhamCarrot/yasb/blob/main/docs/MEDIA_V2_NATIVE_AUDIO.md).
+The Audio tab (balance, mono, channel swap and dynamic range) and the **Dynamic** equalizer only work with `processor: "native"`. See [Media V2 Native Audio Processor](MEDIA_V2_NATIVE_AUDIO.md).
 
 ## Audio Options
 
