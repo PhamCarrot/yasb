@@ -2,7 +2,7 @@
 
 The Audio Visualizer widget can show the title and artist of the current media on top of the visualizer. The label is off by default.
 
-Only the label options are listed here. For every other option see [Audio Visualizer](docs/widgets/%28Widget%29-Audio-Visualizer.md).
+For audio capture and visualizer styling, see the [YASB Audio Visualizer guide](https://github.com/amnweb/yasb/wiki/%28Widget%29-Audio-Visualizer).
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -14,6 +14,8 @@ Only the label options are listed here. For every other option see [Audio Visual
 | `scrolling_label` | dict | [See below](#scrolling-label-options) | Label scrolling options. |
 
 ## Example Configuration
+
+For an existing Audio Visualizer widget, set `show_label: true` in its `options`. Use the other label options below to customize the text.
 
 ```yaml
 audio_visualizer:
