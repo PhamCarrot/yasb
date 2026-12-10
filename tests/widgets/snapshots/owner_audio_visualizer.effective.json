@@ -1,0 +1,55 @@
+{
+  "auto_gain": true,
+  "bars": {
+    "count": 28,
+    "gap": 3,
+    "width": 2
+  },
+  "callbacks": {
+    "on_left": "do_nothing",
+    "on_middle": "do_nothing",
+    "on_right": "do_nothing"
+  },
+  "channels": "stereo",
+  "class_name": "",
+  "dots": {
+    "count": 24,
+    "gap": 4,
+    "size": 2
+  },
+  "edge_fade": [
+    4,
+    4
+  ],
+  "framerate": 60,
+  "freq_max": 12000,
+  "freq_min": 50,
+  "height": 18,
+  "hide_idle": false,
+  "hide_idle_after": 2000,
+  "keybindings": [],
+  "label": "{artist}{s}{title}",
+  "max_label_length": 22,
+  "mirror": true,
+  "mono_option": "average",
+  "reverse": false,
+  "scrolling_label": {
+    "delay": 1500,
+    "edge_fade": true,
+    "enabled": true,
+    "fade_width": 12,
+    "separator": "   ",
+    "speed": 20,
+    "style": "left"
+  },
+  "sensitivity": 65,
+  "separator": " - ",
+  "show_label": true,
+  "smoothness": 80,
+  "source": "auto",
+  "style": "bars",
+  "visualizer_opacity": 0.35,
+  "waves": {
+    "width": 80
+  }
+}

@@ -1,0 +1,364 @@
+{
+  "$defs": {
+    "AudioVisualizerScrollingLabelConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "delay": {
+          "default": 1500,
+          "maximum": 60000,
+          "minimum": 0,
+          "title": "Delay",
+          "type": "integer"
+        },
+        "edge_fade": {
+          "default": true,
+          "title": "Edge Fade",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "fade_width": {
+          "default": 12,
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Fade Width",
+          "type": "integer"
+        },
+        "separator": {
+          "default": "   ",
+          "title": "Separator",
+          "type": "string"
+        },
+        "speed": {
+          "default": 30,
+          "maximum": 250,
+          "minimum": 1,
+          "title": "Speed",
+          "type": "integer"
+        },
+        "style": {
+          "default": "left",
+          "enum": [
+            "left",
+            "right",
+            "bounce",
+            "bounce-ease"
+          ],
+          "title": "Style",
+          "type": "string"
+        }
+      },
+      "title": "AudioVisualizerScrollingLabelConfig",
+      "type": "object"
+    },
+    "BarsStyleConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "default": 24,
+          "maximum": 128,
+          "minimum": 4,
+          "title": "Count",
+          "type": "integer"
+        },
+        "gap": {
+          "default": 4,
+          "maximum": 32,
+          "minimum": 0,
+          "title": "Gap",
+          "type": "integer"
+        },
+        "width": {
+          "default": 2,
+          "maximum": 32,
+          "minimum": 1,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "title": "BarsStyleConfig",
+      "type": "object"
+    },
+    "CallbacksConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "on_left": {
+          "default": "do_nothing",
+          "title": "On Left",
+          "type": "string"
+        },
+        "on_middle": {
+          "default": "do_nothing",
+          "title": "On Middle",
+          "type": "string"
+        },
+        "on_right": {
+          "default": "do_nothing",
+          "title": "On Right",
+          "type": "string"
+        }
+      },
+      "title": "CallbacksConfig",
+      "type": "object"
+    },
+    "DotsStyleConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "default": 24,
+          "maximum": 128,
+          "minimum": 4,
+          "title": "Count",
+          "type": "integer"
+        },
+        "gap": {
+          "default": 4,
+          "maximum": 32,
+          "minimum": 0,
+          "title": "Gap",
+          "type": "integer"
+        },
+        "size": {
+          "default": 2,
+          "maximum": 32,
+          "minimum": 1,
+          "title": "Size",
+          "type": "integer"
+        }
+      },
+      "title": "DotsStyleConfig",
+      "type": "object"
+    },
+    "KeybindingConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "keys": {
+          "title": "Keys",
+          "type": "string"
+        },
+        "screen": {
+          "default": "active",
+          "enum": [
+            "active",
+            "cursor",
+            "primary"
+          ],
+          "title": "Screen",
+          "type": "string"
+        }
+      },
+      "required": [
+        "keys",
+        "action"
+      ],
+      "title": "KeybindingConfig",
+      "type": "object"
+    },
+    "WavesStyleConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "default": 80,
+          "maximum": 512,
+          "minimum": 16,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "title": "WavesStyleConfig",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "auto_gain": {
+      "default": true,
+      "title": "Auto Gain",
+      "type": "boolean"
+    },
+    "bars": {
+      "$ref": "#/$defs/BarsStyleConfig"
+    },
+    "callbacks": {
+      "$ref": "#/$defs/CallbacksConfig",
+      "default": {
+        "on_left": "do_nothing",
+        "on_middle": "do_nothing",
+        "on_right": "do_nothing"
+      }
+    },
+    "channels": {
+      "default": "mono",
+      "enum": [
+        "stereo",
+        "mono"
+      ],
+      "title": "Channels",
+      "type": "string"
+    },
+    "class_name": {
+      "default": "",
+      "title": "Class Name",
+      "type": "string"
+    },
+    "dots": {
+      "$ref": "#/$defs/DotsStyleConfig"
+    },
+    "edge_fade": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      ],
+      "default": 0,
+      "title": "Edge Fade"
+    },
+    "framerate": {
+      "default": 60,
+      "maximum": 120,
+      "minimum": 1,
+      "title": "Framerate",
+      "type": "integer"
+    },
+    "freq_max": {
+      "default": 12000,
+      "maximum": 24000,
+      "minimum": 20,
+      "title": "Freq Max",
+      "type": "integer"
+    },
+    "freq_min": {
+      "default": 50,
+      "maximum": 24000,
+      "minimum": 20,
+      "title": "Freq Min",
+      "type": "integer"
+    },
+    "height": {
+      "default": 14,
+      "maximum": 64,
+      "minimum": 4,
+      "title": "Height",
+      "type": "integer"
+    },
+    "hide_idle": {
+      "default": false,
+      "title": "Hide Idle",
+      "type": "boolean"
+    },
+    "hide_idle_after": {
+      "default": 2000,
+      "maximum": 60000,
+      "minimum": 100,
+      "title": "Hide Idle After",
+      "type": "integer"
+    },
+    "keybindings": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/KeybindingConfig"
+      },
+      "title": "Keybindings",
+      "type": "array"
+    },
+    "label": {
+      "default": "{title}",
+      "title": "Label",
+      "type": "string"
+    },
+    "max_label_length": {
+      "default": 30,
+      "maximum": 200,
+      "minimum": 0,
+      "title": "Max Label Length",
+      "type": "integer"
+    },
+    "mirror": {
+      "default": false,
+      "title": "Mirror",
+      "type": "boolean"
+    },
+    "mono_option": {
+      "default": "average",
+      "enum": [
+        "average",
+        "left",
+        "right"
+      ],
+      "title": "Mono Option",
+      "type": "string"
+    },
+    "reverse": {
+      "default": false,
+      "title": "Reverse",
+      "type": "boolean"
+    },
+    "scrolling_label": {
+      "$ref": "#/$defs/AudioVisualizerScrollingLabelConfig"
+    },
+    "sensitivity": {
+      "default": 50,
+      "maximum": 100,
+      "minimum": 0,
+      "title": "Sensitivity",
+      "type": "integer"
+    },
+    "separator": {
+      "default": " - ",
+      "title": "Separator",
+      "type": "string"
+    },
+    "show_label": {
+      "default": false,
+      "title": "Show Label",
+      "type": "boolean"
+    },
+    "smoothness": {
+      "default": 55,
+      "maximum": 100,
+      "minimum": 0,
+      "title": "Smoothness",
+      "type": "integer"
+    },
+    "source": {
+      "default": "auto",
+      "title": "Source",
+      "type": "string"
+    },
+    "style": {
+      "default": "bars",
+      "enum": [
+        "bars",
+        "waves",
+        "dots"
+      ],
+      "title": "Style",
+      "type": "string"
+    },
+    "visualizer_opacity": {
+      "default": 1.0,
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Visualizer Opacity",
+      "type": "number"
+    },
+    "waves": {
+      "$ref": "#/$defs/WavesStyleConfig"
+    }
+  },
+  "title": "AudioVisualizerConfig",
+  "type": "object"
+}

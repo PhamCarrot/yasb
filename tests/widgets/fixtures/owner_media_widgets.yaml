@@ -1,0 +1,176 @@
+media_v2:
+  type: yasb.media_v2.MediaWidgetV2
+  options:
+    scale: 1.0
+    layout: minimal
+    artwork_shape: rounded
+    controls_shape: rounded
+    hide_empty: false
+    compact: false
+    border_radius: 10
+    font_family: Google Sans Flex
+    use_default_styles: false
+    controls:
+      size: 25
+    artwork_size: 25
+    scrolling_label:
+      enabled: true
+      speed: 20
+      delay: 3000
+    popup:
+      blur: true
+      round_corners: true
+      round_corners_type: normal
+      border_color: System
+      alignment: left
+      direction: down
+      offset_top: 6
+      offset_left: 8
+      scroll_title: true
+      scroll_artist: true
+      scrolling_label:
+        speed: 16
+        delay: 3000
+      progress:
+        smoothing_ms: 2000
+        show_handle: true
+      artwork_position: left
+      detail_order:
+      - title
+      - artist
+      - output
+      - timeline
+      - controls
+      timestamps: below
+      time_display: total
+      show_equalizer: true
+      equalizer_position: bottom
+      show_separator: true
+      disc:
+        spin: true
+        visualizer: true
+        rhythm: true
+        glow: true
+        rhythm_strength: 1.2
+        glow_strength: 3
+        framerate: 60
+      equalizer:
+        preset: Flat
+        custom_bands:
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        preset_effect: lightning
+        effect_speed: 1.0
+        backend: equalizer_apo
+        apo:
+          enabled: true
+          target_device: default
+          auto_preamp: true
+          preamp_db: 0.0
+          write_debounce_ms: 100
+          manage_include: false
+          processor: native
+          native_library: C:\Program Files\EqualizerAPO\VSTPlugins\YASBMediaDSP-d2356d8bb62068b4\YASBMediaProcessor.dll
+          native_sha256: f6899ad2ac51233d1f4bd32c48500ef7c82c282e11f0795956c7839cacd8eb69
+      background:
+        mode: album_art
+        blur_radius: 18
+        ambient_motion: true
+        ambient_paused_opacity: 0.01
+      border:
+        framerate: 60
+        charge_duration: 1.2
+        rotation_duration: 5.0
+      lyrics:
+        alignment: left
+        center_position: 0.44
+        lines_before: -1
+        lines_after: -1
+        inactive_opacity: -1
+        font_family: ''
+        font_size: 16
+        font_weight: 700
+        margins:
+          horizontal: 4
+          vertical: 0
+          placeholder: 8
+        line_height: 28
+        line_spacing: 6
+        animation_duration_ms: 360
+        browse_return_ms: 4000
+        drag_threshold: 4
+        glow:
+          enabled: true
+          radius: 10
+          strength: 0.7
+          target: sung
+        word_highlight: sweep
+        sweep_softness: 1
+        sweep_fps: 60
+        unsung_opacity: 0.45
+        line_sweep: true
+        line_sweep_max_ms: 6000
+        prefer_word_timed: false
+        auto_lookup: true
+        provider_order:
+        - lrclib
+        - netease
+        - better_lyrics
+        better_lyrics_enabled: true
+        musixmatch_enabled: false
+        musixmatch_api_key: ''
+        request_spacing_ms: 250
+        request_timeout_ms: 10000
+    callbacks:
+      on_left: toggle_media_menu
+      on_middle: play_pause
+      on_right: automatic_selection
+audio_visualizer:
+  type: yasb.audio_visualizer.AudioVisualizerWidget
+  options:
+    show_label: true
+    label: '{artist}{s}{title}'
+    separator: ' - '
+    max_label_length: 22
+    visualizer_opacity: 0.35
+    style: bars
+    height: 18
+    smoothness: 80
+    sensitivity: 65
+    auto_gain: true
+    framerate: 60
+    freq_min: 50
+    freq_max: 12000
+    hide_idle: false
+    hide_idle_after: 2000
+    channels: stereo
+    mono_option: average
+    reverse: false
+    mirror: true
+    edge_fade:
+    - 4
+    - 4
+    bars:
+      count: 28
+      width: 2
+      gap: 3
+    scrolling_label:
+      enabled: true
+      speed: 20
+      delay: 1500
+      style: left
+      separator: '   '
+      edge_fade: true
+      fade_width: 12
+    callbacks:
+      on_left: do_nothing
+      on_middle: do_nothing
+      on_right: do_nothing

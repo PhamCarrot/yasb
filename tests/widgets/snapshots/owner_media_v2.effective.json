@@ -1,0 +1,196 @@
+{
+  "artwork_shape": "rounded",
+  "artwork_size": 25,
+  "border_radius": 10,
+  "callbacks": {
+    "on_left": "toggle_media_menu",
+    "on_middle": "play_pause",
+    "on_right": "automatic_selection"
+  },
+  "class_name": "",
+  "compact": false,
+  "controls": {
+    "size": 25
+  },
+  "controls_shape": "rounded",
+  "font_family": "Google Sans Flex",
+  "hide_empty": false,
+  "keybindings": [],
+  "layout": "minimal",
+  "popup": {
+    "alignment": "left",
+    "artwork_position": "left",
+    "audio": {
+      "meters": false,
+      "motion": "reference"
+    },
+    "background": {
+      "ambient_motion": true,
+      "ambient_paused_opacity": 0.01,
+      "blur_radius": 18,
+      "color": null,
+      "image": "",
+      "mode": "album_art"
+    },
+    "blur": true,
+    "border": {
+      "charge_duration": 1.2,
+      "framerate": 60,
+      "rotation_duration": 5.0
+    },
+    "border_color": "System",
+    "controls": {
+      "size": 43
+    },
+    "detail_order": [
+      "title",
+      "artist",
+      "output",
+      "timeline",
+      "controls"
+    ],
+    "direction": "down",
+    "disc": {
+      "framerate": 60,
+      "glow": true,
+      "glow_strength": 3.0,
+      "rhythm": true,
+      "rhythm_strength": 1.2,
+      "spin": true,
+      "visualizer": true
+    },
+    "equalizer": {
+      "apo": {
+        "auto_preamp": true,
+        "enabled": true,
+        "manage_include": false,
+        "native_library": "C:\\Program Files\\EqualizerAPO\\VSTPlugins\\YASBMediaDSP-d2356d8bb62068b4\\YASBMediaProcessor.dll",
+        "native_sha256": "f6899ad2ac51233d1f4bd32c48500ef7c82c282e11f0795956c7839cacd8eb69",
+        "preamp_db": 0.0,
+        "processor": "native",
+        "target_device": "default",
+        "write_debounce_ms": 100
+      },
+      "backend": "equalizer_apo",
+      "custom_bands": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "effect_speed": 1.0,
+      "preset": "Flat",
+      "preset_effect": "lightning",
+      "preset_motion": {
+        "duration_ms": 350,
+        "easing": "out_quart",
+        "stagger_ms": 0,
+        "style": "together"
+      }
+    },
+    "equalizer_position": "bottom",
+    "lyrics": {
+      "alignment": "left",
+      "animation_duration_ms": 360,
+      "auto_lookup": true,
+      "better_lyrics_enabled": true,
+      "browse_return_ms": 4000,
+      "center_position": 0.44,
+      "drag_threshold": 4,
+      "font_family": "",
+      "font_size": 16,
+      "font_weight": 700,
+      "glow": {
+        "enabled": true,
+        "radius": 10,
+        "strength": 0.7,
+        "target": "sung"
+      },
+      "inactive_opacity": -1.0,
+      "line_height": 28,
+      "line_spacing": 6,
+      "line_sweep": true,
+      "line_sweep_max_ms": 6000,
+      "lines_after": -1,
+      "lines_before": -1,
+      "margins": {
+        "horizontal": 4,
+        "placeholder": 8,
+        "vertical": 0
+      },
+      "musixmatch_api_key": "",
+      "musixmatch_enabled": false,
+      "prefer_word_timed": false,
+      "provider_order": [
+        "lrclib",
+        "netease",
+        "better_lyrics"
+      ],
+      "request_spacing_ms": 250,
+      "request_timeout_ms": 10000,
+      "style": {
+        "after": {
+          "bold": null,
+          "italic": false,
+          "opacity": null,
+          "scale": null,
+          "strikethrough": false,
+          "underline": false
+        },
+        "background_padding": 4,
+        "background_radius": 6,
+        "before": {
+          "bold": null,
+          "italic": false,
+          "opacity": null,
+          "scale": null,
+          "strikethrough": false,
+          "underline": false
+        },
+        "current": {
+          "bold": null,
+          "italic": false,
+          "opacity": null,
+          "scale": null,
+          "strikethrough": false,
+          "underline": false
+        }
+      },
+      "sweep_fps": 60,
+      "sweep_softness": 1.0,
+      "unsung_opacity": 0.45,
+      "word_highlight": "sweep"
+    },
+    "offset_left": 8,
+    "offset_top": 6,
+    "progress": {
+      "show_handle": true,
+      "smoothing_ms": 2000
+    },
+    "round_corners": true,
+    "round_corners_type": "normal",
+    "scroll_artist": true,
+    "scroll_title": true,
+    "scrolling_label": {
+      "delay": 3000,
+      "speed": 16.0
+    },
+    "show_equalizer": true,
+    "show_separator": true,
+    "time_display": "total",
+    "timestamps": "below"
+  },
+  "scale": 1.0,
+  "scrolling_label": {
+    "delay": 3000,
+    "enabled": true,
+    "speed": 20.0
+  },
+  "use_default_styles": false
+}
