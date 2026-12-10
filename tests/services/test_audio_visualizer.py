@@ -196,9 +196,11 @@ def class_name(item: QObject) -> str:
 
 def drawn(widget: QQuickItem) -> list[QQuickItem]:
     """The bars, or the dot columns, inside the graph."""
-    [graph] = [item for item in widget.childItems() if item.width() > 0]
+    [graph] = [item for item in widget.childItems() if item.objectName() == "graph"]
     return [
-        item for item in graph.childItems() if class_name(item).startswith(("QQuickRectangle_QML", "QQuickItem_QML"))
+        item
+        for item in graph.childItems()
+        if class_name(item).startswith(("QQuickRectangle_QML", "QQuickItem_QML")) and item.property("visible")
     ]
 
 
@@ -240,6 +242,7 @@ def test_hide_idle_takes_no_space_until_audio_plays(capture: FakeCaptureService)
     assert widget.property("implicitWidth") == 0 and not widget.isVisible()
     assert capture.calls[-1] == ("visible", False)
     capture.play(frames=2)
+    wait(200)
     assert widget.property("implicitWidth") == 24 * 6
     capture.stop()
     wait(300)
