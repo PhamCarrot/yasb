@@ -784,3 +784,32 @@ def test_selection_prefers_pin_then_playing_then_previous_then_controllable() ->
             await backend.aclose()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(("winerror", "reported"), [(-2147024875, False), (-2147467259, True)])
+def test_a_player_still_starting_is_not_reported_as_an_error(winerror: int, reported: bool) -> None:
+    async def run() -> None:
+        class Starting(Source):
+            async def metadata(self, session_id: str) -> Metadata:
+                raise OSError(None, "not ready", None, winerror)
+
+        source = Starting()
+        backend = MediaBackend(source, autostart=False)
+        errors: list[tuple[str, str]] = []
+
+        def record(session_id: str, message: str) -> None:
+            errors.append((session_id, message))
+
+        backend.error_occurred.connect(record)
+        try:
+            await backend.start()
+            source.populate()
+            await asyncio.sleep(0)
+            active = backend.state.active
+            assert active is not None and not active.artwork_pending
+            assert bool(errors) is reported
+            assert bool(backend.state.error) is reported
+        finally:
+            await backend.aclose()
+
+    asyncio.run(run())
