@@ -216,8 +216,13 @@ class MediaLyricsConfig(CustomBaseModel):
             "providers": "provider_order",
         }
         for old, new in aliases.items():
-            if old in values and new not in values:
-                values[new] = values.pop(old)
+            if old not in values:
+                continue
+            legacy = values.pop(old)
+            if new in values:
+                logger.warning("[DEPRECATED] MediaLyricsConfig: '%s' is ignored because '%s' is set.", old, new)
+            else:
+                values[new] = legacy
         providers = values.get("provider_order")
         if isinstance(providers, list):
             provider_values = cast(list[object], providers)

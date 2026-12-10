@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 import yaml
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from core.validation.widgets.yasb.audio_visualizer import AudioVisualizerConfig
 from core.validation.widgets.yasb.media_v2 import MediaLyricsConfig, MediaV2Config
@@ -453,11 +453,16 @@ def test_owner_fixture_materializes_to_snapshot(model: type[BaseModel], name: st
         ("providers", "provider_order", ["netease"]),
     ],
 )
-def test_legacy_lyric_option_names_still_configure_lyrics(alias: str, canonical: str, value: object) -> None:
+def test_legacy_lyric_option_names_still_configure_lyrics(
+    alias: str, canonical: str, value: object, caplog: pytest.LogCaptureFixture
+) -> None:
     lyrics = MediaLyricsConfig.model_validate({alias: value})
     assert getattr(lyrics, canonical) == value
-    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-        MediaLyricsConfig.model_validate({alias: value, canonical: MediaLyricsConfig().model_dump()[canonical]})
+    default = MediaLyricsConfig().model_dump()[canonical]
+    with caplog.at_level("WARNING", logger="MediaV2"):
+        both = MediaLyricsConfig.model_validate({alias: value, canonical: default})
+    assert getattr(both, canonical) == default
+    assert f"'{alias}' is ignored because '{canonical}' is set" in caplog.text
 
 
 @pytest.mark.parametrize(

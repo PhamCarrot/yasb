@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from string import Formatter
 from typing import Any, override
 
 from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QTimer, pyqtSlot
@@ -28,6 +29,7 @@ from core.widgets.services.media.tokenizer import clean_string
 
 logger = logging.getLogger("AudioVisualizerWidget")
 _ELLIPSIS = "..."
+_FORMATTER = Formatter()
 _FADE_MAX_RATIO = 0.45
 
 
@@ -46,6 +48,7 @@ def format_media_label(
         return ""
     values = {"title": title, "artist": artist, "s": separator}
     try:
+        tuple(_FORMATTER.parse(template))
         text = clean_string(template, values).format_map(values).strip()
     except KeyError, ValueError, IndexError:
         logger.warning("Invalid media label format %r, falling back to the title", template)
