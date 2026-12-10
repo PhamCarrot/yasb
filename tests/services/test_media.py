@@ -6,10 +6,11 @@ from typing import Any
 
 import pytest
 from PyQt6 import sip
-from PyQt6.QtCore import QBuffer, QIODevice, QSize, QUrl
+from PyQt6.QtCore import QBuffer, QIODevice, QPointF, QSize, Qt, QUrl
 from PyQt6.QtGui import QColor, QGuiApplication, QImage
 from PyQt6.QtQml import QQmlComponent, QQmlEngine
-from PyQt6.QtQuick import QQuickItem
+from PyQt6.QtQuick import QQuickItem, QQuickWindow
+from PyQt6.QtTest import QTest
 
 from core.qml_types import register_qml_types
 from core.services.media import media as media_module
@@ -333,3 +334,40 @@ def test_stopping_closes_the_source_on_the_media_thread(threaded: tuple[MediaSer
 def test_a_backend_built_outside_the_media_loop_is_refused() -> None:
     with pytest.raises(RuntimeError):
         MediaBackend(ThreadSource(), autostart=False)
+
+
+def test_a_right_click_on_the_pinned_media_widget_returns_to_automatic(
+    service: MediaService, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(output_module, "AudioOutputService", FakeAudioService)
+    selected: list[str | None] = []
+
+    def select(sid: str | None) -> None:
+        selected.append(sid)
+
+    monkeypatch.setattr(service, "select_session", select)
+    service._publish(MediaState((session("one"), session("two")), "two", ready=True))
+    register_qml_types()
+    engine = QQmlEngine()
+    engine.addImportPath(QML_IMPORT_PATH)
+    engine.addImageProvider(MEDIA_ART_PROVIDER, MediaArtProvider())
+    component = QQmlComponent(engine, QUrl.fromLocalFile(str(BUILTIN_WIDGETS_DIR / "Media" / "Media.qml")))
+    widget = create_with_bar(component)
+    assert isinstance(widget, QQuickItem), [error.toString() for error in component.errors()]
+    wait(10)
+    [area] = [child for child in widget.childItems() if child.metaObject().className() == "QQuickMouseArea"]
+    assert area.property("acceptedButtons") == Qt.MouseButton.LeftButton
+    service._publish(MediaState((session("one"), session("two")), "two", "two", ready=True))
+    wait(10)
+    assert area.property("acceptedButtons") == Qt.MouseButton.LeftButton | Qt.MouseButton.RightButton
+    window = QQuickWindow()
+    window.resize(400, 60)
+    widget.setParentItem(window.contentItem())
+    window.show()
+    wait(50)
+    center = area.mapToScene(QPointF(area.width() / 2, area.height() / 2)).toPoint()
+    QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, center)
+    wait(10)
+    assert selected == [None]
+    sip.delete(widget)
+    sip.delete(window)
