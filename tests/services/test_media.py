@@ -1,11 +1,8 @@
 # pyright: reportPrivateUsage=false
 
-import logging
-import time
-from collections.abc import Coroutine
-from dataclasses import replace
-from types import SimpleNamespace
-from typing import Any, cast
+import threading
+from collections.abc import Callable, Iterator
+from typing import Any
 
 import pytest
 from PyQt6 import sip
@@ -17,7 +14,19 @@ from PyQt6.QtQuick import QQuickItem
 from core.qml_types import register_qml_types
 from core.services.media import media as media_module
 from core.services.media.art import MEDIA_ART_PROVIDER, MediaArtProvider, art_url, keep_art
-from core.services.media.media import MediaInfo, MediaService, _Playback, _Timeline
+from core.services.media.backend import MediaBackend
+from core.services.media.media import MediaService
+from core.services.media.model import (
+    Artwork,
+    Capabilities,
+    MediaSessionState,
+    MediaState,
+    Metadata,
+    Playback,
+    PlaybackState,
+    Player,
+    Timeline,
+)
 from core.services.media.now_playing import NowPlaying
 from core.services.volume import output as output_module
 from core.widget_files import BUILTIN_WIDGETS_DIR
@@ -26,41 +35,32 @@ from tests.support.audio import FakeAudioService
 from tests.support.bar import create_with_bar
 from tests.support.qt import wait
 
+FULL = Capabilities(
+    can_play=True,
+    can_pause=True,
+    can_play_pause=True,
+    can_next=True,
+    can_previous=True,
+    can_seek=True,
+    can_shuffle=True,
+    can_repeat=True,
+)
+
 
 def no_thread(_service: MediaService) -> None:
     pass
 
 
-def no_aumid(_pid: int) -> str:
+def exe_name(app_id: str) -> str:
+    return f"{app_id}.exe"
+
+
+def no_process(app_id: str) -> str:
     return ""
 
 
-@pytest.fixture
-def service(qapp: QGuiApplication, monkeypatch: pytest.MonkeyPatch) -> MediaService:
-    """A service whose thread never reaches Windows; the tests run the media thread's part themselves."""
-    monkeypatch.setattr(MediaService, "_run", no_thread)
-    monkeypatch.setattr(MediaService, "_instance", None)
-    return MediaService.instance()
-
-
-def add(service: MediaService, app_id: str, **fields: Any) -> None:
-    service._players[app_id] = MediaInfo(app_id, app_id.title(), f"{app_id}.exe", **fields)
-
-
-def playback(**changes: Any) -> _Playback:
-    fields: dict[str, Any] = {
-        "playing": True,
-        "rate": 1.0,
-        "can_play_pause": True,
-        "can_previous": True,
-        "can_next": True,
-        "can_seek": True,
-        "can_shuffle": False,
-        "can_repeat": False,
-        "shuffle": False,
-        "repeat": "none",
-    }
-    return _Playback(**(fields | changes))
+def no_aumid(_pid: int) -> str:
+    return ""
 
 
 def png(width: int, height: int) -> bytes:
@@ -72,172 +72,122 @@ def png(width: int, height: int) -> bytes:
     return bytes(buffer.data().data())
 
 
-class Session:
-    """Stands in for a WinRT media session, accepting or refusing a seek."""
-
-    def __init__(self, accept: bool) -> None:
-        self.accept = accept
-        self.ticks: list[int] = []
-
-    def try_change_playback_position_async(self, ticks: int) -> Coroutine[Any, Any, bool]:
-        self.ticks.append(ticks)
-
-        async def answer() -> bool:
-            return self.accept
-
-        return answer()
-
-
-def test_the_position_moves_only_while_playing_and_stops_at_the_end():
-    player = MediaInfo("a", "A", "a.exe", playing=True, position=10, position_time=995, rate=2, duration=100)
-    assert player.position_at(1000) == 20
-    assert replace(player, playing=False).position_at(1000) == 10
-    assert replace(player, duration=15).position_at(1000) == 15
-    assert replace(player, position_time=0).position_at(1000) == 10
-
-
-def test_an_older_or_unset_timeline_does_not_move_the_position(service: MediaService):
-    add(service, "a")
-    service._apply_timeline("a", _Timeline(30, 2000, 100))
-    service._apply_timeline("a", _Timeline(10, 1500, 100))
-    # WinRT's unset DateTime, 1601-01-01
-    service._apply_timeline("a", _Timeline(50, -11644473600, 100))
-    player = service._players["a"]
-    assert (player.position, player.position_time, player.duration) == (30, 2000, 100)
+def session(
+    sid: str,
+    app_id: str = "spotify",
+    *,
+    title: str = "Song",
+    artist: str = "Band",
+    state: PlaybackState = PlaybackState.PLAYING,
+    position: float = 5.0,
+    duration: float | None = 200.0,
+    art: bytes = b"",
+    revision: int | None = 1,
+) -> MediaSessionState:
+    artwork = Artwork(art, "image/png", f"hash-{sid}") if art else Artwork()
+    return MediaSessionState(
+        Player(sid, app_id, app_id.title()),
+        metadata=Metadata(title=title, artist=artist, artwork=artwork),
+        playback=Playback(state, capabilities=FULL, shuffle=False, repeat=0),
+        timeline=Timeline(position=position, duration=duration, known=True),
+        metadata_ready=True,
+        seek_revision=revision,
+    )
 
 
-def test_pausing_keeps_the_position_reached(service: MediaService, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(media_module, "time", SimpleNamespace(time=lambda: 1010.0))
-    add(service, "a", playing=True, position=10, position_time=1000, duration=100)
-    service._apply_playback("a", playback(playing=False, can_shuffle=True, repeat="list"))
-    player = service._players["a"]
-    assert (player.playing, player.position, player.position_time) == (False, 20, 1010)
-    assert (player.can_shuffle, player.repeat) == (True, "list")
-
-
-def test_a_player_already_playing_when_first_seen_keeps_the_time_it_played(
-    service: MediaService, monkeypatch: pytest.MonkeyPatch
-):
-    # Chrome reports position 0 from when the video started, and only the time since then moves it
-    def timeline(_session: Any) -> _Timeline:
-        return _Timeline(0, 1000, 600)
-
-    def playing(_session: Any) -> _Playback:
-        return playback()
-
-    monkeypatch.setattr(media_module, "time", SimpleNamespace(time=lambda: 1065.0))
-    monkeypatch.setattr(media_module, "_read_timeline", timeline)
-    monkeypatch.setattr(media_module, "_read_playback", playing)
-    add(service, "chrome")
-    service._sessions["chrome"] = cast(Any, object())
-    service._snapshot("chrome")
-    assert service._players["chrome"].position_at(1065.0) == 65
-
-
-def test_the_player_follows_windows_until_one_is_picked(service: MediaService):
-    for app_id in ("a", "b", "c"):
-        add(service, app_id)
-    service._select("b", follow_system=True)
-    assert service._current == "b"
-    service._switch(1)
-    assert service._current == "c"
-    # A player opening or closing keeps the pick
-    service._select("a", follow_system=False)
-    assert service._current == "c"
-    # The picked player closed
-    del service._players["c"]
-    service._select("a", follow_system=False)
-    assert service._current == "a"
-    service._switch(-1)
-    assert service._current == "b"
-
-
-def test_a_seek_moves_the_position_once_the_player_accepts_it(service: MediaService, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(media_module, "time", SimpleNamespace(time=lambda: 500.0))
-    for accept, expected in ((False, (1, 100)), (True, (42.5, 500.0))):
-        add(service, "a", position=1, position_time=100, duration=300)
-        session = Session(accept)
-        service._sessions["a"] = cast(Any, session)
-        service._loop.run_until_complete(service._seek("a", 42.5))
-        player = service._players["a"]
-        assert session.ticks == [425_000_000]
-        assert (player.position, player.position_time) == expected
-
-
-class FailingSession:
-    """Stands in for a WinRT media session whose properties can't be read."""
-
-    def __init__(self, winerror: int) -> None:
-        self.winerror = winerror
-
-    def try_get_media_properties_async(self) -> Coroutine[Any, Any, Any]:
-        async def fail() -> Any:
-            raise OSError(None, "failed", None, self.winerror)
-
-        return fail()
-
-
-def test_only_a_player_that_is_still_starting_is_not_an_error(service: MediaService, caplog: pytest.LogCaptureFixture):
-    for winerror, levels in ((media_module.NOT_READY, []), (-2147467259, [logging.ERROR])):
-        add(service, "music", title="Before")
-        service._sessions["music"] = cast(Any, FailingSession(winerror))
-        caplog.clear()
-        with caplog.at_level(logging.DEBUG, logger="WindowsMedia"):
-            service._loop.run_until_complete(service._sync_properties("music"))
-        assert [record.levelno for record in caplog.records if record.name == "WindowsMedia"] == levels
-        assert service._players["music"].title == "Before"
+@pytest.fixture
+def service(qapp: QGuiApplication, monkeypatch: pytest.MonkeyPatch) -> MediaService:
+    """A service whose thread never reaches Windows; the tests publish its states themselves."""
+    monkeypatch.setattr(MediaService, "_run", no_thread)
+    monkeypatch.setattr(MediaService, "_instance", None)
+    monkeypatch.setattr(media_module, "get_process_name_for_aumid", exe_name)
+    return MediaService.instance()
 
 
 def test_now_playing_shows_the_current_player_and_ticks_only_while_playing(service: MediaService):
     now_playing = NowPlaying()
     assert now_playing.property("available") is False
-    add(
-        service,
-        "spotify",
-        title="Song",
-        artist="Band",
-        playing=True,
-        position=5,
-        position_time=time.time(),
-        duration=200,
-        can_seek=True,
-        art=png(8, 8),
-        art_revision=3,
-    )
-    service._current = "spotify"
-    service._publish()
+    service._publish(MediaState((session("one", art=png(8, 8)),), "one", ready=True))
     wait(10)
     assert (now_playing.property("title"), now_playing.property("artist")) == ("Song", "Band")
-    assert now_playing.property("thumbnail") == art_url(3)
+    assert now_playing.property("thumbnail") == art_url("hash-one")
+    assert now_playing.property("process") == "spotify.exe"
     assert now_playing.property("canSeek") and now_playing._ticker.isActive()
     assert 5 <= now_playing.property("position") < 6
 
-    service._players["spotify"] = replace(service._players["spotify"], playing=False)
-    service._publish()
+    service._publish(MediaState((session("one", state=PlaybackState.PAUSED),), "one", ready=True))
     wait(10)
     assert not now_playing._ticker.isActive()
+    assert now_playing.property("playbackState") == "paused"
 
     now_playing.setProperty("positionInterval", 10)
     assert now_playing.property("positionInterval") == 50
 
 
+def test_two_sessions_of_one_app_stay_distinct_and_pinnable(service: MediaService, monkeypatch: pytest.MonkeyPatch):
+    commands: list[tuple[str, Any]] = []
+
+    def select(sid: str | None) -> None:
+        commands.append(("select", sid))
+
+    def play_pause(sid: str) -> None:
+        commands.append(("play_pause", sid))
+
+    def seek(sid: str, seconds: float, revision: int | None) -> None:
+        commands.append(("seek", (sid, seconds, revision)))
+
+    monkeypatch.setattr(service, "select_session", select)
+    monkeypatch.setattr(service, "play_pause", play_pause)
+    monkeypatch.setattr(service, "seek", seek)
+    now_playing = NowPlaying()
+    first = session("one", title="First")
+    second = session("two", title="Second", state=PlaybackState.PAUSED, revision=7)
+    service._publish(MediaState((first, second), "two", "two", ready=True))
+    wait(10)
+    assert now_playing.property("sessionCount") == 2
+    assert [entry["sessionId"] for entry in now_playing.property("sessions")] == ["one", "two"]
+    assert {entry["appId"] for entry in now_playing.property("sessions")} == {"spotify"}
+    assert (now_playing.property("sessionId"), now_playing.property("title")) == ("two", "Second")
+    assert now_playing.property("pinned") and now_playing.property("manualSessionId") == "two"
+    assert now_playing.property("seekRevision") == 7
+    now_playing.playPause()
+    now_playing.seek(42.0)
+    now_playing.selectSession("one")
+    now_playing.automaticSelection()
+    assert commands == [("play_pause", "two"), ("seek", ("two", 42.0, 7)), ("select", "one"), ("select", None)]
+
+
+def test_seek_is_not_sent_without_a_current_metadata_read(service: MediaService, monkeypatch: pytest.MonkeyPatch):
+    sent: list[Any] = []
+
+    def seek(*args: object) -> None:
+        sent.append(args)
+
+    monkeypatch.setattr(service, "seek", seek)
+    now_playing = NowPlaying()
+    service._publish(MediaState((session("one", revision=None),), "one", ready=True))
+    wait(10)
+    assert not now_playing.property("canSeek") and now_playing.property("seekRevision") == -1
+    now_playing.seek(10.0)
+    assert sent == []
+
+
 def test_the_art_provider_serves_the_kept_art_scaled():
     provider = MediaArtProvider()
-    keep_art({7: png(64, 32)})
-    image, size = provider.requestImage("7", QSize(16, 16))
+    keep_art({"abc": png(64, 32)})
+    image, size = provider.requestImage("abc", QSize(16, 16))
     assert (size, image.size()) == (QSize(64, 32), QSize(16, 8))
     keep_art({})
-    image, _size = provider.requestImage("7", QSize(16, 16))
+    image, _size = provider.requestImage("abc", QSize(16, 16))
     assert image.isNull()
+    assert art_url("") == ""
 
 
 def test_the_widget_shows_the_title_and_finds_the_players_audio(service: MediaService, monkeypatch: pytest.MonkeyPatch):
     audio = FakeAudioService()
     monkeypatch.setattr(output_module, "AudioOutputService", lambda: audio)
     monkeypatch.setattr(output_module, "get_aumid_for_process", no_aumid)
-    add(service, "spotify", title="Song", artist="Band")
-    service._current = "spotify"
-    service._publish()
+    service._publish(MediaState((session("one"),), "one", ready=True))
 
     register_qml_types()
     engine = QQmlEngine()
@@ -276,3 +226,110 @@ def test_the_widget_takes_no_space_without_a_player(service: MediaService, monke
     # So the bar leaves no gap where it would be
     assert not widget.property("shown") and widget.property("implicitWidth") == 0
     sip.delete(widget)
+
+
+class ThreadSource:
+    def __init__(self) -> None:
+        self.emit: Callable[[str, str | None, Any], None] = self.ignore
+        self.started = threading.Event()
+        self.calls: list[tuple[str, str, Any, str]] = []
+        self.closed_on: list[str] = []
+
+    @staticmethod
+    def ignore(kind: str, session_id: str | None, payload: Any) -> None:
+        pass
+
+    async def start(self, emit: Callable[[str, str | None, Any], None]) -> None:
+        self.emit = emit
+        self.started.set()
+
+    def populate(self) -> None:
+        self.emit("sessions", None, (Player("one", "same.app", "Same"), Player("two", "same.app", "Same")))
+        for sid in ("one", "two"):
+            self.emit("playback", sid, Playback(PlaybackState.PAUSED, capabilities=FULL, shuffle=True, repeat=0))
+            self.emit("timeline", sid, Timeline(position=1.0, duration=100.0, known=True))
+            self.emit("metadata", sid, None)
+
+    async def metadata(self, session_id: str) -> Metadata:
+        return Metadata(title=f"Track {session_id}")
+
+    async def invoke(self, session_id: str, action: str, value: Any = None) -> bool:
+        self.calls.append((session_id, action, value, threading.current_thread().name))
+        return action != "next"
+
+    def refresh(self, session_id: str) -> None:
+        pass
+
+    def close(self) -> None:
+        self.closed_on.append(threading.current_thread().name)
+
+
+@pytest.fixture
+def threaded(qapp: QGuiApplication, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[MediaService, ThreadSource]]:
+    monkeypatch.setattr(media_module, "get_process_name_for_aumid", no_process)
+    source = ThreadSource()
+    service = MediaService(lambda: source)
+    assert source.started.wait(5)
+    yield service, source
+    service.stop()
+
+
+def until(condition: Callable[[], bool], timeout_ms: int = 3000) -> bool:
+    for _ in range(timeout_ms // 10):
+        if condition():
+            return True
+        wait(10)
+    return condition()
+
+
+def test_the_service_runs_sessions_and_commands_on_its_own_thread(threaded: tuple[MediaService, ThreadSource]):
+    service, source = threaded
+    finished: list[tuple[str, str, bool]] = []
+
+    def record(sid: str, action: str, accepted: bool) -> None:
+        finished.append((sid, action, accepted))
+
+    service.action_finished.connect(record)
+    service._loop.call_soon_threadsafe(source.populate)
+    assert until(lambda: len(service.state.sessions) == 2 and all(s.metadata_ready for s in service.state.sessions))
+    assert [s.session_id for s in service.state.sessions] == ["one", "two"]
+    service.select_session("two")
+    assert until(lambda: service.state.manual_session_id == "two")
+    service.play_pause("one")
+    service.next("two")
+    service.toggle_shuffle("two")
+    service.cycle_repeat("one")
+    assert until(lambda: len(finished) == 4)
+    assert [(sid, action, value) for sid, action, value, _ in source.calls] == [
+        ("one", "play_pause", None),
+        ("two", "next", None),
+        ("two", "shuffle", False),
+        ("one", "repeat", 2),
+    ]
+    assert {thread for *_, thread in source.calls} == {"MediaService"}
+    assert finished == [
+        ("one", "play_pause", True),
+        ("two", "next", False),
+        ("two", "shuffle", True),
+        ("one", "repeat", True),
+    ]
+    revision = service.state.sessions[1].seek_revision
+    service.seek("two", 30.0, revision)
+    service.seek("two", 31.0, (revision or 0) + 100)
+    assert until(lambda: len(finished) == 6)
+    assert source.calls[-1][:3] == ("two", "seek", 30.0)
+    assert finished[-2:] == [("two", "seek", True), ("two", "seek", False)]
+
+
+def test_stopping_closes_the_source_on_the_media_thread(threaded: tuple[MediaService, ThreadSource]):
+    service, source = threaded
+    service.stop()
+    assert source.closed_on == ["MediaService"]
+    assert not service._thread.is_alive()
+    service.play_pause("one")
+    assert source.calls == []
+
+
+def test_a_backend_built_outside_the_media_loop_is_refused() -> None:
+    with pytest.raises(RuntimeError):
+        MediaBackend(ThreadSource(), autostart=False)
