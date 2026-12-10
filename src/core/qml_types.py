@@ -56,6 +56,7 @@ from core.utils.file_store import FileStore
 from core.utils.hotkey import Hotkey
 from core.utils.markdown import Markdown
 from core.utils.notifier import Notifier
+from core.utils.system_shortcuts import SystemShortcuts
 
 QML_URI = "Yasb"
 # Qt registers types under a version
@@ -80,6 +81,7 @@ QML_TYPES: tuple[type[QObject], ...] = (
     QuickLaunchSearch,
     LaunchpadApps,
     NowPlaying,
+    SystemShortcuts,
     AudioOutput,
     AudioInput,
     KeyboardLanguage,

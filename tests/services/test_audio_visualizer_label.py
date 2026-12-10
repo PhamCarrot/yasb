@@ -13,6 +13,7 @@ from core.services.media.media import MediaService
 from core.services.media.model import MediaSessionState, MediaState, Metadata, Playback, PlaybackState, Player
 from core.services.process.process import Process
 from core.utils.hotkey import Hotkey
+from core.utils.win32 import system_function
 from tests.services.test_audio_visualizer import FakeCaptureService, capture, load_widget
 from tests.support.qt import wait
 
@@ -83,7 +84,10 @@ def unload(widget: QQuickItem, window: Any) -> None:
         ("{artist}{s}{title}", " | ", "", "Artist", 30, False, "Artist"),
         ("{artist}{s}{title}", " | ", "", "", 30, False, ""),
         ("{title} [{album}]", " - ", "Song", "Artist", 30, False, "Song []"),
-        ("{title", " - ", "Song", "Artist", 30, False, "title"),
+        ("{title", " - ", "Song", "Artist", 30, False, "Song"),
+        ("title}", " - ", "Song", "Artist", 30, False, "Song"),
+        ("{artist {title}", " - ", "Song", "Artist", 30, False, "Song"),
+        ("{{ {title} }}", " - ", "Song", "Artist", 30, False, "Song }"),
         ("{title}}", " - ", "Song", "Artist", 30, False, "Song"),
         ("{artist}} {title}", " - ", "Song", "Artist", 30, False, "Song"),
         ("{artist} - {title}", " - ", "A long title", "Artist", 12, False, "Artist -..."),
@@ -287,4 +291,49 @@ def test_callbacks_and_keybindings_run_exec_actions(capture: FakeCaptureService,
     assert (hotkey.property("keys"), hotkey.property("screen")) == ("ctrl+alt+v", "cursor")
     hotkey.activated.emit()
     assert process.property("command") == "cmd.exe /c exit 3"
+    unload(widget, window)
+
+
+@pytest.mark.parametrize("fade", [[8, 4], [0, 6], 10])
+def test_waves_with_a_fill_keep_the_edge_fade_in_sixteen_steps(capture: FakeCaptureService, fade: Any) -> None:
+    fill = "linear-gradient(to top, #74c7ec, #cba6f7)"
+    widget, window, warnings, engine = load_widget(style="waves", fill=fill, waveWidth=80)
+    widget.property("settings").setProperty("edgeFade", engine.toScriptValue(fade))
+    capture.play(frames=3)
+    assert widget.property("slicedWave")
+    left, right = (fade, fade) if isinstance(fade, int) else fade
+    slices = [item for item in child(widget, "graph").childItems() if item.property("clip") and item.width() > 0]
+    assert len(slices) == (16 if left else 0) + 1 + (16 if right else 0)
+    assert sum(item.width() for item in slices) == pytest.approx(80)
+    opacities = [item.opacity() for item in slices]
+    if left:
+        assert opacities[0] < opacities[15] < 1
+    if right:
+        assert opacities[-1] < opacities[-16] < 1
+    assert max(opacities) == 1
+    assert not warnings
+    unload(widget, window)
+
+
+def test_waves_without_fade_or_fill_draw_one_shape(capture: FakeCaptureService) -> None:
+    widget, window, _warnings, _engine = load_widget(style="waves", fill="#89b4fa")
+    assert not widget.property("slicedWave")
+    unload(widget, window)
+    widget, window, _warnings, _engine = load_widget(style="waves", edgeFade=8)
+    assert not widget.property("slicedWave")
+    unload(widget, window)
+
+
+def test_exec_runs_the_v2_system_shortcuts_without_a_process(
+    capture: FakeCaptureService, media: MediaService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pressed: list[str] = []
+    for name in ("quick_settings", "notification_center", "search", "widget", "start_menu", "launcher"):
+        monkeypatch.setitem(system_function.function_map, name, lambda name=name: pressed.append(name))
+    widget, window, _warnings, _engine = load_widget()
+    [process] = widget.findChildren(Process)
+    for action in ("exec start_menu", "exec notification_center extra", "exec quick_settings"):
+        QMetaObject.invokeMethod(widget, "runAction", Q_ARG(str, action))
+    assert pressed == ["start_menu", "notification_center", "quick_settings"]
+    assert process.property("command") == ""
     unload(widget, window)

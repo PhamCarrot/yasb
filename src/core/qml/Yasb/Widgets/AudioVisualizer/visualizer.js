@@ -51,6 +51,36 @@ function substitute(text, values) {
     return result;
 }
 
+function validate(template) {
+    let index = 0;
+    while (index < template.length) {
+        const character = template[index];
+        if (character === "}") {
+            if (template[index + 1] !== "}")
+                throw new Error("invalid label format");
+            index += 2;
+        } else if (character === "{") {
+            if (template[index + 1] === "{") {
+                index += 2;
+                continue;
+            }
+            let depth = 1;
+            let end = index + 1;
+            while (end < template.length && depth > 0) {
+                if (template[end] === "{")
+                    depth++;
+                else if (template[end] === "}")
+                    depth--;
+                end++;
+            }
+            if (depth > 0 || /[{}]/.test(template.slice(index + 1, end - 1).split(/[:!]/)[0]))
+                throw new Error("invalid label format");
+            index = end;
+        } else
+            index++;
+    }
+}
+
 function formatLabel(rawTitle, rawArtist, template, separator, maxLength, scrolling) {
     const title = (rawTitle || "").trim();
     const artist = (rawArtist || "").trim();
@@ -59,6 +89,7 @@ function formatLabel(rawTitle, rawArtist, template, separator, maxLength, scroll
     const values = { title: title, artist: artist, s: separator };
     let text;
     try {
+        validate(template);
         text = substitute(clean(template, values), values).trim();
     } catch (error) {
         text = title;

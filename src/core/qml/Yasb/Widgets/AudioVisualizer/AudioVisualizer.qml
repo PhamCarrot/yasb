@@ -101,8 +101,8 @@ Item {
     readonly property var samples: levels.levels
     readonly property int count: settings.style === "waves" ? Math.max(4, Math.min(128, Math.floor(settings.waveWidth / 5))) : settings.style === "dots" ? settings.dotCount : settings.barCount
     readonly property int graphWidth: settings.style === "waves" ? settings.waveWidth : settings.style === "dots" ? settings.dotCount * Math.max(2, settings.dotSize + settings.dotGap) : settings.barCount * (settings.barWidth + settings.barGap)
-    readonly property real fadeLeft: Math.max(0, Array.isArray(settings.edgeFade) ? settings.edgeFade[0] ?? 0 : settings.edgeFade)
-    readonly property real fadeRight: Math.max(0, Array.isArray(settings.edgeFade) ? settings.edgeFade[1] ?? 0 : settings.edgeFade)
+    readonly property real fadeLeft: Math.max(0, typeof settings.edgeFade === "number" ? settings.edgeFade : settings.edgeFade?.[0] ?? 0)
+    readonly property real fadeRight: Math.max(0, typeof settings.edgeFade === "number" ? settings.edgeFade : settings.edgeFade?.[1] ?? 0)
 
     // Bars and dots are placed in physical pixels, so every bar and gap keeps the same width at 125% or 150%
     readonly property real ratio: Screen.devicePixelRatio || 1
@@ -119,6 +119,8 @@ Item {
     }
 
     readonly property var fillGradient: Visualizer.parseFill(settings.fill)
+    readonly property string wavePath: settings.style === "waves" ? wave.path(samples) : ""
+    readonly property bool slicedWave: settings.style === "waves" && fillGradient !== null && (fadeLeft > 0 || fadeRight > 0)
     property NowPlaying nowPlaying: null
     readonly property string labelText: settings.showLabel && nowPlaying ? Visualizer.formatLabel(nowPlaying.title, nowPlaying.artist, settings.label, settings.separator, settings.maxLabelLength, settings.scrollingLabel.enabled) : ""
     readonly property bool labelShown: labelText !== ""
@@ -135,7 +137,10 @@ Item {
 
     function runAction(action: string) {
         if (action.startsWith("exec ")) {
-            command.command = action.slice(5).trim();
+            const line = action.slice(5).trim();
+            if (shortcuts.run(line.split(/\s+/)[0]))
+                return;
+            command.command = line;
             command.run();
         }
     }
@@ -186,6 +191,10 @@ Item {
         delegate: NowPlaying {}
         onObjectAdded: (index, object) => audioVisualizer.nowPlaying = object as NowPlaying
         onObjectRemoved: audioVisualizer.nowPlaying = null
+    }
+
+    SystemShortcuts {
+        id: shortcuts
     }
 
     Process {
@@ -329,8 +338,51 @@ Item {
             }
         }
 
+        Repeater {
+            readonly property real leftFade: Math.min(audioVisualizer.fadeLeft, audioVisualizer.fadeRight > 0 ? audioVisualizer.graphWidth / 2 : audioVisualizer.graphWidth)
+            readonly property real rightFade: Math.min(audioVisualizer.fadeRight, audioVisualizer.fadeLeft > 0 ? audioVisualizer.graphWidth / 2 : audioVisualizer.graphWidth)
+            readonly property var slices: {
+                const bounds = [];
+                const width = audioVisualizer.graphWidth;
+                for (let step = 0; leftFade > 0 && step < 16; step++)
+                    bounds.push([leftFade * step / 16, leftFade * (step + 1) / 16]);
+                bounds.push([leftFade, width - rightFade]);
+                for (let step = 0; rightFade > 0 && step < 16; step++)
+                    bounds.push([width - rightFade + rightFade * step / 16, width - rightFade + rightFade * (step + 1) / 16]);
+                return bounds;
+            }
+
+            model: audioVisualizer.slicedWave ? slices : []
+
+            Item {
+                id: slice
+                required property var modelData
+                x: modelData[0]
+                width: modelData[1] - modelData[0]
+                height: graph.height
+                clip: true
+                opacity: audioVisualizer.fadeAt((modelData[0] + modelData[1]) / 2)
+
+                Shape {
+                    x: -slice.x
+                    width: graph.width
+                    height: graph.height
+                    preferredRendererType: Shape.CurveRenderer
+
+                    ShapePath {
+                        strokeWidth: -1
+                        fillGradient: waveFill
+
+                        PathSvg {
+                            path: audioVisualizer.wavePath
+                        }
+                    }
+                }
+            }
+        }
+
         Shape {
-            visible: audioVisualizer.settings.style === "waves"
+            visible: audioVisualizer.settings.style === "waves" && !audioVisualizer.slicedWave
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
 
@@ -339,7 +391,7 @@ Item {
                 fillGradient: audioVisualizer.fillGradient ? waveFill : waveFade
 
                 PathSvg {
-                    path: audioVisualizer.settings.style === "waves" ? wave.path(audioVisualizer.samples) : ""
+                    path: audioVisualizer.wavePath
                 }
             }
 
