@@ -2,7 +2,7 @@
 
 import threading
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from PyQt6 import sip
@@ -36,6 +36,7 @@ from tests.support.audio import FakeAudioService
 from tests.support.bar import create_with_bar
 from tests.support.qt import wait
 
+qt_test = cast(Any, QTest)
 FULL = Capabilities(
     can_play=True,
     can_pause=True,
@@ -355,7 +356,11 @@ def test_a_right_click_on_the_pinned_media_widget_returns_to_automatic(
     widget = create_with_bar(component)
     assert isinstance(widget, QQuickItem), [error.toString() for error in component.errors()]
     wait(10)
-    [area] = [child for child in widget.childItems() if child.metaObject().className() == "QQuickMouseArea"]
+    [area] = [
+        child
+        for child in widget.childItems()
+        if (meta := child.metaObject()) is not None and meta.className() == "QQuickMouseArea"
+    ]
     assert area.property("acceptedButtons") == Qt.MouseButton.LeftButton
     service._publish(MediaState((session("one"), session("two")), "two", "two", ready=True))
     wait(10)
@@ -366,7 +371,7 @@ def test_a_right_click_on_the_pinned_media_widget_returns_to_automatic(
     window.show()
     wait(50)
     center = area.mapToScene(QPointF(area.width() / 2, area.height() / 2)).toPoint()
-    QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, center)
+    qt_test.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, center)
     wait(10)
     assert selected == [None]
     sip.delete(widget)
