@@ -92,6 +92,13 @@
       "released": "2026-11-21"
     },
     {
+      "id": "MediaV2",
+      "title": "Media V2",
+      "description": "The fork's media player with a popup, player pinning and timeline",
+      "version": 1,
+      "released": "2026-12-10"
+    },
+    {
       "id": "Network",
       "title": "Network",
       "description": "Your network connection",
