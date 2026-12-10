@@ -42,7 +42,17 @@ from core.utils.win32.constants import (
     OPEN_EXISTING,
 )
 from core.utils.win32.registry_keys import RUN_KEY, WER_LOCAL_DUMPS_KEY
-from settings import APP_NAME, BUILD_VERSION, CLI_VERSION, DEFAULT_CONFIG_DIRECTORY, RELEASE_CHANNEL, SCRIPT_PATH
+from settings import (
+    APP_NAME,
+    BUILD_VERSION,
+    CLI_VERSION,
+    DEFAULT_CONFIG_DIRECTORY,
+    GITHUB_LATEST_RELEASE_URL,
+    GITHUB_PREVIEW_RELEASE_URL,
+    GITHUB_RELEASES_URL,
+    RELEASE_CHANNEL,
+    SCRIPT_PATH,
+)
 
 YASB_VERSION = BUILD_VERSION
 YASB_CLI_VERSION = CLI_VERSION
@@ -907,9 +917,9 @@ class CLIChannelHandler:
 
         if target_channel == "preview":
             print("  * Bugs and instability may be present in preview channel")
-            print("  * Read the changelog: https://github.com/amnweb/yasb/releases/tag/preview")
+            print(f"  * Read the changelog: {GITHUB_PREVIEW_RELEASE_URL}")
         else:
-            print("  * Read the changelog: https://github.com/amnweb/yasb/releases")
+            print(f"  * Read the changelog: {GITHUB_RELEASES_URL}")
 
         print()
 
@@ -1018,10 +1028,10 @@ class CLIUpdateHandler:
                 print(
                     f"Found {Format.cyan}YASB Reborn{Format.reset} Preview {release_info.version.replace('preview-', '')}"
                 )
-                print("Changelog https://github.com/amnweb/yasb/releases/tag/preview")
+                print(f"Changelog {GITHUB_PREVIEW_RELEASE_URL}")
             else:
                 print(f"Found {Format.cyan}YASB Reborn{Format.reset} Version {release_info.version}")
-                print("Changelog https://github.com/amnweb/yasb/releases/latest")
+                print(f"Changelog {GITHUB_LATEST_RELEASE_URL}")
             # Ask the user if they want to continue with the update
             try:
                 user_input = input("\nDo you want to continue with the update? (Y/n): ").strip().lower()
