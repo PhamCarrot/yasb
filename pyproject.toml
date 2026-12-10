@@ -57,7 +57,7 @@ Homepage = "https://github.com/amnweb/yasb"
 Documentation = "https://github.com/amnweb/yasb/wiki"
 Repository = "https://github.com/amnweb/yasb"
 Issues = "https://github.com/amnweb/yasb/issues"
-Changelog = "https://github.com/amnweb/yasb/releases/latest"
+Changelog = "https://github.com/PhamCarrot/yasb/releases/latest"
 
 [project.optional-dependencies]
 dev = [

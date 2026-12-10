@@ -14,7 +14,9 @@ import ssl
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
@@ -23,12 +25,23 @@ import certifi
 
 from core.utils.system import app_data_path, get_architecture
 from core.utils.utilities import ToastNotifier, get_app_identifier
-from settings import APP_ID, BUILD_VERSION, IS_FROZEN, RELEASE_CHANNEL, SCRIPT_PATH
+from settings import (
+    APP_ID,
+    BUILD_VERSION,
+    GITHUB_LATEST_RELEASE_URL,
+    GITHUB_PREVIEW_RELEASE_URL,
+    GITHUB_REPOSITORY,
+    GITHUB_URL,
+    IS_FROZEN,
+    RELEASE_CHANNEL,
+    SCRIPT_PATH,
+)
 
 # GitHub API configuration
-GITHUB_API_URL = "https://api.github.com/repos/amnweb/yasb/releases/latest"
-GITHUB_API_PREVIEW_URL = "https://api.github.com/repos/amnweb/yasb/releases/tags/preview"
-GITHUB_FALLBACK_URL = "https://api.yasb.dev/github-meta.json"
+GITHUB_API_URL = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest"
+GITHUB_API_PREVIEW_URL = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/tags/preview"
+GITHUB_FALLBACK_URL = f"{GITHUB_URL}/releases.atom"
+ATOM_NAMESPACE = "{http://www.w3.org/2005/Atom}"
 USER_AGENT_HEADER = {"User-Agent": "YASB Updater"}
 CHECK_INTERVAL = 60 * 60  # 60 minutes
 LAST_CHECK_FILE = app_data_path("last_update_check")
@@ -210,8 +223,43 @@ class UpdateService:
         logging.error("No suitable MSI asset found for %s channel, architecture: %s", channel, ARCHITECTURE)
         return None
 
-    def _fetch_release_data(self, check_channel: str, timeout: int) -> dict[str, Any]:
-        """Fetch release data from GitHub API with fallback to metadata endpoint."""
+    @staticmethod
+    def _parse_atom_release_feed(feed_xml: bytes, check_channel: str) -> dict[str, Any] | None:
+        """Build release data from the fork's GitHub Atom feed."""
+        root = ET.fromstring(feed_xml)
+        for entry in root.findall(f"{ATOM_NAMESPACE}entry"):
+            link = entry.find(f"{ATOM_NAMESPACE}link")
+            href = link.get("href", "") if link is not None else ""
+            if "/tag/" not in href:
+                continue
+            tag = urllib.parse.unquote(href.rstrip("/").rsplit("/tag/", 1)[1])
+            if check_channel == "preview":
+                if tag != "preview":
+                    continue
+            elif re.fullmatch(r"v?\d+\.\d+\.\d+", tag) is None:
+                continue
+
+            title = entry.findtext(f"{ATOM_NAMESPACE}title", default="") or ""
+            content = entry.findtext(f"{ATOM_NAMESPACE}content", default="") or ""
+            version = tag.lstrip("vV")
+            arch_suffix = _get_msi_arch_suffix()
+            asset_version = "preview" if check_channel == "preview" else version
+            asset_name = f"yasb-{asset_version}-{arch_suffix}.msi" if arch_suffix else ""
+            assets: list[dict[str, Any]] = []
+            if asset_name:
+                quoted_tag = urllib.parse.quote(tag, safe="")
+                assets.append(
+                    {
+                        "name": asset_name,
+                        "browser_download_url": f"{GITHUB_URL}/releases/download/{quoted_tag}/{asset_name}",
+                        "size": None,
+                    }
+                )
+            return {"tag_name": tag, "name": title, "body": content, "assets": assets}
+        return None
+
+    def _fetch_release_data(self, check_channel: str, timeout: int) -> dict[str, Any] | None:
+        """Fetch release data from the GitHub API, falling back to the fork's Atom feed."""
         context = ssl.create_default_context(cafile=certifi.where())
         api_url = GITHUB_API_PREVIEW_URL if check_channel == "preview" else GITHUB_API_URL
 
@@ -220,19 +268,17 @@ class UpdateService:
             with urllib.request.urlopen(request, context=context, timeout=timeout) as response:
                 return json.loads(response.read())
         except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
             if e.code not in (403, 429) and e.headers.get("X-RateLimit-Remaining") != "0":
                 raise
         except urllib.error.URLError:
             pass
 
-        # Fallback to metadata endpoint
         request = urllib.request.Request(GITHUB_FALLBACK_URL, headers=USER_AGENT_HEADER)
         with urllib.request.urlopen(request, context=context, timeout=timeout) as response:
-            meta = json.loads(response.read())
-        key = "nightly_release" if check_channel == "preview" else "stable_release"
-        if key not in meta:
-            raise ValueError(f"Fallback metadata missing {key}")
-        return meta[key]
+            release_data = self._parse_atom_release_feed(response.read(), check_channel)
+        return release_data
 
     def check_for_updates(
         self,
@@ -262,6 +308,8 @@ class UpdateService:
 
         try:
             release_data = self._fetch_release_data(check_channel, timeout)
+            if release_data is None:
+                return None
 
             # YASB 2.x never updates to 3.0.0 or later
             version_text = release_data.get("name" if check_channel == "preview" else "tag_name", "")
@@ -424,10 +472,10 @@ def start_update_checker() -> None:
 
                 # Determine launch URL and message based on channel
                 if update_service.current_channel == "preview":
-                    launch_url = "https://github.com/amnweb/yasb/releases/tag/preview"
+                    launch_url = GITHUB_PREVIEW_RELEASE_URL
                     message = "New preview build is available!"
                 else:
-                    launch_url = "https://github.com/amnweb/yasb/releases/latest"
+                    launch_url = GITHUB_LATEST_RELEASE_URL
                     message = f"New version {release_info.version} is available!"
 
                 toaster.show(

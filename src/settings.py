@@ -13,7 +13,11 @@ APP_ID = "YASB.YetAnotherStatusBar"
 IS_FROZEN = getattr(sys, "frozen", False)
 SCRIPT_PATH = os.path.dirname(sys.executable) if IS_FROZEN else os.path.dirname(os.path.abspath(__file__))
 # URLs
-GITHUB_URL = "https://github.com/amnweb/yasb"
+GITHUB_REPOSITORY = "PhamCarrot/yasb"
+GITHUB_URL = f"https://github.com/{GITHUB_REPOSITORY}"
+GITHUB_RELEASES_URL = f"{GITHUB_URL}/releases"
+GITHUB_LATEST_RELEASE_URL = f"{GITHUB_RELEASES_URL}/latest"
+GITHUB_PREVIEW_RELEASE_URL = f"{GITHUB_RELEASES_URL}/tag/preview"
 GITHUB_WIKI_URL = "https://github.com/amnweb/yasb/wiki"
 GITHUB_THEME_URL = "https://github.com/amnweb/yasb-themes"
 WEBSITE_URL = "https://yasb.dev"

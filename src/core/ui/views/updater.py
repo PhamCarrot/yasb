@@ -35,7 +35,7 @@ from core.utils.process import is_process_running
 from core.utils.qobject import is_valid_qobject
 from core.utils.system import get_architecture
 from core.utils.update_service import ReleaseInfo, get_update_service
-from settings import APP_NAME
+from settings import APP_NAME, GITHUB_URL
 
 USER_AGENT_HEADER = {"User-Agent": f"{APP_NAME} Updater"}
 ARCHITECTURE = get_architecture()
@@ -448,7 +448,7 @@ class UpdateDialog(ViewBase, QDialog):
         # Display changelog
         changelog = release_info.changelog.strip() or "_No changelog provided._"
         changelog = convert_img_tags(changelog)
-        html = md_to_html(strip_commit_links(changelog, repo_url="https://github.com/amnweb/yasb"))
+        html = md_to_html(strip_commit_links(changelog, repo_url=GITHUB_URL))
         self._show_spinner(True)
         self.changelog_view.setHtmlAndLoadImages(html)
 
