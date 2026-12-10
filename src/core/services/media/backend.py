@@ -22,6 +22,7 @@ from core.services.media.model import (
 )
 
 logger = logging.getLogger("MediaBackend")
+NOT_READY = -2147024875
 
 
 def _same_track(old: Metadata, new: Metadata) -> bool:
@@ -307,7 +308,8 @@ class MediaBackend(QObject):
                 # track already on screen. First-load failures still remain empty.
                 metadata = record.state.metadata if record.state.metadata_ready else Metadata()
                 record.state = replace(record.state, metadata=metadata, artwork_pending=False)
-                self._report_error(session_id, str(error))
+                if getattr(error, "winerror", None) != NOT_READY:
+                    self._report_error(session_id, str(error))
                 self._publish()
 
     def _is_current_read(self, session_id: str, record: _Record, revision: int):
