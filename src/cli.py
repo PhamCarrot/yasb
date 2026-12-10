@@ -21,6 +21,8 @@ from settings import (
     BUILD_VERSION,
     CLI_VERSION,
     DEFAULT_CONFIG_DIRECTORY,
+    GITHUB_LATEST_RELEASE_URL,
+    GITHUB_RELEASES_URL,
     RELEASE_CHANNEL,
     SCRIPT_PATH,
     WEBSITE_DOCS_URL,
@@ -657,9 +659,9 @@ class CLIChannelHandler:
 
         if target_channel in ROLLING_CHANNELS:
             print(f"  * Bugs and instability may be present in {target_channel} channel")
-            print(f"  * Read the changelog: https://github.com/amnweb/yasb/releases/tag/{target_channel}")
+            print(f"  * Read the changelog: {GITHUB_RELEASES_URL}/tag/{target_channel}")
         else:
-            print("  * Read the changelog: https://github.com/amnweb/yasb/releases")
+            print(f"  * Read the changelog: {GITHUB_RELEASES_URL}")
 
         print()
 
@@ -730,10 +732,10 @@ class CLIUpdateHandler:
                 print(
                     f"Found {Format.cyan}YASB Reborn{Format.reset} {channel.title()} {release_info.version.removeprefix(f'{channel}-')}"
                 )
-                print(f"Changelog https://github.com/amnweb/yasb/releases/tag/{channel}")
+                print(f"Changelog {GITHUB_RELEASES_URL}/tag/{channel}")
             else:
                 print(f"Found {Format.cyan}YASB Reborn{Format.reset} Version {release_info.version}")
-                print("Changelog https://github.com/amnweb/yasb/releases/latest")
+                print(f"Changelog {GITHUB_LATEST_RELEASE_URL}")
             # Ask the user if they want to continue with the update
             try:
                 user_input = input("\nDo you want to continue with the update? (Y/n): ").strip().lower()
