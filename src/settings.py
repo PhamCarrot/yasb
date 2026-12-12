@@ -28,7 +28,10 @@ APP_ICON = os.path.join(SCRIPT_PATH, "assets", "images", "app_icon.png")
 APP_ICON_TRANSPARENT = os.path.join(SCRIPT_PATH, "assets", "images", "app_icon_transparent.png")
 
 # URLs
-GITHUB_URL = "https://github.com/amnweb/yasb"
+GITHUB_REPOSITORY = "PhamCarrot/yasb"
+GITHUB_URL = f"https://github.com/{GITHUB_REPOSITORY}"
+GITHUB_RELEASES_URL = f"{GITHUB_URL}/releases"
+GITHUB_LATEST_RELEASE_URL = f"{GITHUB_RELEASES_URL}/latest"
 GITHUB_WIKI_URL = "https://github.com/amnweb/yasb/wiki"
 WEBSITE_URL = "https://yasb.dev"
 WEBSITE_DOCS_URL = f"https://docs.yasb.dev/{'latest' if RELEASE_CHANNEL == 'stable' else 'preview'}"

@@ -5,6 +5,7 @@ from pathlib import Path
 import winrt
 from cx_Freeze import Executable, build_exe, setup  # pyright: ignore[reportUnknownVariableType, reportMissingTypeStubs]
 
+from build_shaders import ensure_built
 from core.qml_typegen import module_files
 from core.utils.system import detect_architecture
 from settings import APP_ID, BUILD_VERSION, MSI_UPGRADE_CODE, RELEASE_CHANNEL, TOAST_ACTIVATOR_CLSID
@@ -46,7 +47,8 @@ UNUSED_QT_FILES = [
     "bin/Qt6ShaderTools.dll",
     "bin/Qt6SpatialAudio.dll",
     "qml/QtMultimedia",
-    "bin/Qt6Multimedia*.dll",
+    "bin/Qt6MultimediaQuick.dll",
+    "bin/Qt6MultimediaWidgets.dll",
     "qml/QtTextToSpeech",
     "bin/Qt6TextToSpeech.dll",
     "qml/QtTest",
@@ -69,6 +71,7 @@ UNUSED_QT_FILES = [
 
 class BuildExe(build_exe):
     def run(self) -> None:
+        ensure_built()
         super().run()
         assert self.build_exe is not None
         qt_dir = Path(self.build_exe, "lib", "PyQt6", "Qt6")

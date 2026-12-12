@@ -34,9 +34,11 @@ _GFM_ALERT = re.compile(r"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$", re.IG
 
 # GitHub changelog preprocessing
 _IMG_TAG = re.compile(r"<img\s[^>]*/?>", re.IGNORECASE)
-_COMMIT_URL = re.compile(r"https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-fA-F]{7,40})(?=[^0-9a-fA-F]|$)")
-_COMPARE_URL = re.compile(r"(?<![<\[(])(https://github\.com/[^/\s]+/[^/\s]+/compare/[^\s<>()]+)")
-_PULL_URL = re.compile(r"(?<![\[(])https://github\.com/[^/\s]+/[^/\s]+/pull/(\d+)")
+_COMMIT_URL = re.compile(
+    r"(?<![\"'\[(])https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-fA-F]{7,40})(?=[^0-9a-fA-F]|$)"
+)
+_COMPARE_URL = re.compile(r"(?<![<\[(\"'])(https://github\.com/[^/\s]+/[^/\s]+/compare/[^\s<>()]+)")
+_PULL_URL = re.compile(r"(?<![\[(\"'])https://github\.com/[^/\s]+/[^/\s]+/pull/(\d+)")
 _PLAIN_HASH = re.compile(r"\b([0-9a-fA-F]{7,40})(?=\s*$)", re.MULTILINE)
 
 # Points: 18, 18 and 16 px

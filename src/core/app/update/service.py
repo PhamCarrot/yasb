@@ -14,7 +14,9 @@ import ssl
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -23,20 +25,27 @@ import certifi
 
 from core.app.windows.toast import ToastNotifier, get_app_identifier
 from core.utils.system import app_data_path, get_architecture
-from settings import APP_ICON_TRANSPARENT, APP_ID, BUILD_VERSION, IS_FROZEN, RELEASE_CHANNEL
+from settings import (
+    APP_ICON_TRANSPARENT,
+    APP_ID,
+    BUILD_VERSION,
+    GITHUB_REPOSITORY,
+    GITHUB_URL,
+    IS_FROZEN,
+    RELEASE_CHANNEL,
+)
 
 # GitHub API configuration
 RELEASE_URLS = {
-    "stable": "https://api.github.com/repos/amnweb/yasb/releases/latest",
-    "preview": "https://api.github.com/repos/amnweb/yasb/releases/tags/preview",
-    "dev": "https://api.github.com/repos/amnweb/yasb/releases/tags/dev",
+    "stable": f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest",
+    "preview": f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/tags/preview",
+    "dev": f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/tags/dev",
 }
-GITHUB_FALLBACK_URL = "https://api.yasb.dev/github-meta.json"
-# Installers are only taken from YASB's GitHub releases
+GITHUB_FALLBACK_URL = f"{GITHUB_URL}/releases.atom"
+ATOM_NAMESPACE = "{http://www.w3.org/2005/Atom}"
 INSTALLER_URL = re.compile(
-    r"https://github\.com/amnweb/yasb/releases/download/(?!\.\.?/)[\w.+-]+/[\w.+-]+\.msi", re.ASCII
+    rf"https://github\.com/{re.escape(GITHUB_REPOSITORY)}/releases/download/(?!\.\.?/)[\w.+-]+/[\w.+-]+\.msi", re.ASCII
 )
-FALLBACK_KEYS = {"stable": "stable_release", "preview": "nightly_release", "dev": "dev_release"}
 # Releases republished under one tag for every build, told apart by commit hash
 ROLLING_CHANNELS = ("preview", "dev")
 USER_AGENT_HEADER = {"User-Agent": "YASB Updater"}
@@ -218,7 +227,40 @@ class UpdateService:
         logging.error("No suitable MSI asset found for %s channel, architecture: %s", channel, ARCHITECTURE)
         return None
 
-    def _fetch_release_data(self, check_channel: str, timeout: int) -> dict[str, Any]:
+    @staticmethod
+    def _parse_atom_release_feed(feed_xml: bytes, check_channel: str) -> dict[str, Any] | None:
+        root = ET.fromstring(feed_xml)
+        for entry in root.findall(f"{ATOM_NAMESPACE}entry"):
+            link = entry.find(f"{ATOM_NAMESPACE}link")
+            href = link.get("href", "") if link is not None else ""
+            if "/tag/" not in href:
+                continue
+            tag = urllib.parse.unquote(href.rstrip("/").rsplit("/tag/", 1)[1])
+            if check_channel in ROLLING_CHANNELS:
+                if tag != check_channel:
+                    continue
+            elif re.fullmatch(r"v?\d+\.\d+\.\d+", tag) is None:
+                continue
+            title = entry.findtext(f"{ATOM_NAMESPACE}title", default="") or ""
+            content = entry.findtext(f"{ATOM_NAMESPACE}content", default="") or ""
+            version = tag.lstrip("vV")
+            arch_suffix = _get_msi_arch_suffix()
+            asset_version = check_channel if check_channel in ROLLING_CHANNELS else version
+            asset_name = f"yasb-{asset_version}-{arch_suffix}.msi" if arch_suffix else ""
+            assets: list[dict[str, Any]] = []
+            if asset_name:
+                quoted_tag = urllib.parse.quote(tag, safe="")
+                assets.append(
+                    {
+                        "name": asset_name,
+                        "browser_download_url": f"{GITHUB_URL}/releases/download/{quoted_tag}/{asset_name}",
+                        "size": None,
+                    }
+                )
+            return {"tag_name": tag, "name": title, "body": content, "assets": assets}
+        return None
+
+    def _fetch_release_data(self, check_channel: str, timeout: int) -> dict[str, Any] | None:
         """Fetch release data from GitHub API with fallback to metadata endpoint."""
         context = ssl.create_default_context(cafile=certifi.where())
         try:
@@ -226,6 +268,8 @@ class UpdateService:
             with urllib.request.urlopen(request, context=context, timeout=timeout) as response:
                 return json.loads(response.read())
         except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
             if e.code not in (403, 429) and e.headers.get("X-RateLimit-Remaining") != "0":
                 raise
         except urllib.error.URLError:
@@ -234,11 +278,7 @@ class UpdateService:
         # Fallback to metadata endpoint
         request = urllib.request.Request(GITHUB_FALLBACK_URL, headers=USER_AGENT_HEADER)
         with urllib.request.urlopen(request, context=context, timeout=timeout) as response:
-            meta = json.loads(response.read())
-        key = FALLBACK_KEYS[check_channel]
-        if key not in meta:
-            raise ValueError(f"Fallback metadata missing {key}")
-        return meta[key]
+            return self._parse_atom_release_feed(response.read(), check_channel)
 
     def check_for_updates(
         self,
@@ -268,6 +308,8 @@ class UpdateService:
 
         try:
             release_data = self._fetch_release_data(check_channel, timeout)
+            if release_data is None:
+                return None
 
             # Select appropriate asset for architecture
             assets = release_data.get("assets", [])

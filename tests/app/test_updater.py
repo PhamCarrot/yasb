@@ -25,7 +25,7 @@ from core.utils.markdown import fit_images
 from core.utils.win32.bindings.ole32 import create_com_object
 from core.utils.win32.bindings.shell32 import INotificationActivationCallback
 from core.utils.win32.constants import CLSCTX_LOCAL_SERVER
-from settings import QML_IMPORT_PATH
+from settings import GITHUB_REPOSITORY, QML_IMPORT_PATH
 from tests.support.qt import wait
 
 
@@ -92,7 +92,7 @@ def check_installer(monkeypatch: pytest.MonkeyPatch, url: str) -> ReleaseInfo | 
 
 
 def test_an_installer_from_yasbs_releases_is_offered(monkeypatch: pytest.MonkeyPatch):
-    url = "https://github.com/amnweb/yasb/releases/download/v2.0.9/yasb-2.0.9-x64.msi"
+    url = f"https://github.com/{GITHUB_REPOSITORY}/releases/download/v2.0.9/yasb-2.0.9-x64.msi"
     found = check_installer(monkeypatch, url)
     assert found is not None and found.download_url == url
 
