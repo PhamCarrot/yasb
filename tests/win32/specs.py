@@ -159,6 +159,7 @@ NOT_IN_SDK: dict[str, str] = {
     "SetTaskmanWindow": "undocumented user32 export",
     "Power?etUserConfigured?CPowerMode": "undocumented powrprof export",
     "Rtl*WnfStateChangeNotification": "undocumented ntdll export",
+    "YasbMedia*": "export of the Media V2 DSP library built from src/core/services/media_v2/native",
 }
 
 

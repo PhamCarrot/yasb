@@ -194,7 +194,13 @@ Item {
     MouseArea {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
-        onClicked: media.togglePopup()
+        acceptedButtons: player.pinned ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
+        onClicked: mouse => {
+            if (mouse.button === Qt.RightButton)
+                player.automaticSelection()
+            else
+                media.togglePopup()
+        }
         onWheel: wheel => {
             const delta = wheel.angleDelta.y || wheel.angleDelta.x
             if (delta !== 0)

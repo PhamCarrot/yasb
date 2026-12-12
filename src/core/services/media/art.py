@@ -7,18 +7,23 @@ from PyQt6.QtQuick import QQuickImageProvider
 MEDIA_ART_PROVIDER = "media-art"
 
 _lock = threading.Lock()
-_art: dict[int, bytes] = {}
+_art: dict[str, bytes] = {}
 
 
-def art_url(revision: int) -> str:
-    return f"image://{MEDIA_ART_PROVIDER}/{revision}" if revision else ""
+def art_url(key: str) -> str:
+    return f"image://{MEDIA_ART_PROVIDER}/{key}" if key else ""
 
 
-def keep_art(art: dict[int, bytes]) -> None:
-    """Replaces the album art QML can load, keyed by revision."""
+def keep_art(art: dict[str, bytes]) -> None:
+    """Replaces the album art QML can load, keyed by content hash."""
     with _lock:
         _art.clear()
         _art.update(art)
+
+
+def art_bytes(key: str) -> bytes:
+    with _lock:
+        return _art.get(key, b"")
 
 
 class MediaArtProvider(QQuickImageProvider):
@@ -27,7 +32,7 @@ class MediaArtProvider(QQuickImageProvider):
 
     def requestImage(self, id: str | None, requestedSize: QSize) -> tuple[QImage, QSize]:
         with _lock:
-            data = _art.get(int(id)) if id and id.isdigit() else None
+            data = _art.get(id) if id else None
         image = QImage.fromData(data) if data else QImage()
         original = image.size()
         if not image.isNull() and (requestedSize.width() > 0 or requestedSize.height() > 0):

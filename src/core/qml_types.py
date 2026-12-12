@@ -26,6 +26,11 @@ from core.services.komorebi.workspaces import KomorebiWorkspacesModel
 from core.services.language.keyboard import KeyboardLanguage
 from core.services.launchpad.apps import LaunchpadApps, LaunchpadLayout
 from core.services.media.now_playing import NowPlaying
+from core.services.media_v2.equalizer.view import MediaEqualizer
+from core.services.media_v2.lyrics import MediaLyrics, MediaLyricsLine, MediaLyricsRows
+from core.services.media_v2.popup_shell import MediaPopupShell
+from core.services.media_v2.popup_state import MediaPopupState
+from core.services.media_v2.surface import MediaBackground
 from core.services.memory.monitor import MemoryMonitor
 from core.services.microphone.input import AudioInput
 from core.services.network.connections import NetworkConnections
@@ -56,6 +61,7 @@ from core.utils.file_store import FileStore
 from core.utils.hotkey import Hotkey
 from core.utils.markdown import Markdown
 from core.utils.notifier import Notifier
+from core.utils.system_shortcuts import SystemShortcuts
 
 QML_URI = "Yasb"
 # Qt registers types under a version
@@ -80,6 +86,13 @@ QML_TYPES: tuple[type[QObject], ...] = (
     QuickLaunchSearch,
     LaunchpadApps,
     NowPlaying,
+    MediaPopupShell,
+    MediaPopupState,
+    MediaEqualizer,
+    MediaLyrics,
+    MediaLyricsLine,
+    MediaBackground,
+    SystemShortcuts,
     AudioOutput,
     AudioInput,
     KeyboardLanguage,
@@ -119,6 +132,7 @@ QML_UNCREATABLE_TYPES: tuple[type[QObject], ...] = (
     WifiNetworkList,
     ResultModel,
     LaunchpadLayout,
+    MediaLyricsRows,
 )
 
 

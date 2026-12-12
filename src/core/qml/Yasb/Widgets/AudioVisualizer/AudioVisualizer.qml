@@ -1,13 +1,25 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Shapes
 import Yasb
 import Yasb.Bar
 import Yasb.Themes
+import "visualizer.js" as Visualizer
 
 Item {
     id: audioVisualizer
+
+    component ScrollingLabel: QtObject {
+        property bool enabled: false
+        property int speed: 30
+        property int delay: 1500
+        property string style: "left"
+        property string separator: "   "
+        property bool edgeFade: true
+        property int fadeWidth: 12
+    }
 
     component Settings: QtObject {
         required property Theme theme
@@ -52,31 +64,86 @@ Item {
         // Waves style: its width in pixels
         property int waveWidth: 80
         // Takes the theme's text colour unless the widget file sets it
-        property color color: theme.colors.text
+        property color color: theme?.colors?.text ?? "white"
+        property string fill: ""
+        property bool showLabel: false
+        property string label: "{title}"
+        property string separator: " - "
+        property int maxLabelLength: 30
+        property real visualizerOpacity: 1
+        readonly property ScrollingLabel scrollingLabel: ScrollingLabel {
+            enabled: false
+            speed: 30
+            delay: 1500
+            style: "left"
+            separator: "   "
+            edgeFade: true
+            fadeWidth: 12
+        }
+        property color labelColor: theme?.colors?.text ?? "white"
+        property color labelBackground: "transparent"
+        property font labelFont
+        property string onLeft: "do_nothing"
+        property string onMiddle: "do_nothing"
+        property string onRight: "do_nothing"
+        property var keybindings: []
     }
 
     required property BarBase bar
-    readonly property Theme theme: bar.theme
+    readonly property Theme theme: bar?.theme ?? null
     readonly property Settings settings: Settings {
         theme: audioVisualizer.theme
     }
 
-    readonly property bool dark: theme.dark
+    readonly property bool dark: theme?.dark ?? false
 
     readonly property bool shown: !settings.hideIdle || levels.playing
     readonly property var samples: levels.levels
     readonly property int count: settings.style === "waves" ? Math.max(4, Math.min(128, Math.floor(settings.waveWidth / 5))) : settings.style === "dots" ? settings.dotCount : settings.barCount
     readonly property int graphWidth: settings.style === "waves" ? settings.waveWidth : settings.style === "dots" ? settings.dotCount * Math.max(2, settings.dotSize + settings.dotGap) : settings.barCount * (settings.barWidth + settings.barGap)
-    readonly property real fadeLeft: Math.max(0, Array.isArray(settings.edgeFade) ? settings.edgeFade[0] ?? 0 : settings.edgeFade)
-    readonly property real fadeRight: Math.max(0, Array.isArray(settings.edgeFade) ? settings.edgeFade[1] ?? 0 : settings.edgeFade)
+    readonly property real fadeLeft: Math.max(0, (typeof settings.edgeFade === "number" ? settings.edgeFade : settings.edgeFade?.[0]) ?? 0)
+    readonly property real fadeRight: Math.max(0, (typeof settings.edgeFade === "number" ? settings.edgeFade : settings.edgeFade?.[1]) ?? 0)
 
     // Bars and dots are placed in physical pixels, so every bar and gap keeps the same width at 125% or 150%
     readonly property real ratio: Screen.devicePixelRatio || 1
     readonly property int heightPx: Math.floor(settings.graphHeight * ratio)
 
-    implicitWidth: shown ? graphWidth : 0
-    implicitHeight: shown ? settings.graphHeight : 0
-    visible: shown
+    property bool settled: false
+    property real reveal: shown ? 1 : 0
+    Behavior on reveal {
+        enabled: audioVisualizer.settled
+        NumberAnimation {
+            duration: 150
+            easing.type: Easing.InOutQuad
+        }
+    }
+
+    readonly property var fillGradient: Visualizer.parseFill(settings.fill)
+    readonly property string wavePath: settings.style === "waves" ? wave.path(samples) : ""
+    readonly property bool slicedWave: settings.style === "waves" && fillGradient !== null && (fadeLeft > 0 || fadeRight > 0)
+    property NowPlaying nowPlaying: null
+    readonly property string labelText: settings.showLabel && nowPlaying ? Visualizer.formatLabel(nowPlaying.title, nowPlaying.artist, settings.label, settings.separator, settings.maxLabelLength, settings.scrollingLabel.enabled) : ""
+    readonly property bool labelShown: labelText !== ""
+    readonly property real labelCap: settings.maxLabelLength > 0 ? (labelMetrics.averageCharacterWidth || 0) * settings.maxLabelLength : Infinity
+    readonly property real labelWidth: settings.scrollingLabel.enabled ? Math.min(labelTextMetrics.advanceWidth || 0, labelCap) : (labelTextMetrics.advanceWidth || 0)
+    readonly property real contentWidth: Math.max(graphWidth, labelShown ? Math.ceil(labelWidth || 0) : 0)
+
+    implicitWidth: Math.round((contentWidth || 0) * reveal)
+    implicitHeight: shown || reveal > 0 ? Math.max(settings.graphHeight, labelShown ? (labelProbe.implicitHeight || 0) : 0) : 0
+    visible: shown || reveal > 0
+    clip: reveal < 1
+
+    Component.onCompleted: settled = true
+
+    function runAction(action: string) {
+        if (action.startsWith("exec ")) {
+            const line = action.slice(5).trim();
+            if (shortcuts.run(line.split(/\s+/)[0]))
+                return;
+            command.command = line;
+            command.run();
+        }
+    }
 
     // How visible a column centred at x is, with the edge fade
     function fadeAt(x: real): real {
@@ -119,26 +186,104 @@ Item {
         running: audioVisualizer.visible
     }
 
+    Instantiator {
+        model: audioVisualizer.settings.showLabel ? 1 : 0
+        delegate: NowPlaying {}
+        onObjectAdded: (index, object) => audioVisualizer.nowPlaying = object as NowPlaying
+        onObjectRemoved: audioVisualizer.nowPlaying = null
+    }
+
+    SystemShortcuts {
+        id: shortcuts
+    }
+
+    Process {
+        id: command
+        interval: 0
+    }
+
+    Instantiator {
+        model: audioVisualizer.settings.keybindings
+        delegate: Hotkey {
+            required property var modelData
+            keys: modelData.keys ?? ""
+            screen: modelData.screen ?? "active"
+            onActivated: audioVisualizer.runAction(modelData.action ?? "")
+        }
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+        onClicked: mouse => audioVisualizer.runAction(mouse.button === Qt.LeftButton ? audioVisualizer.settings.onLeft : mouse.button === Qt.MiddleButton ? audioVisualizer.settings.onMiddle : audioVisualizer.settings.onRight)
+    }
+
     Item {
         id: graph
+        objectName: "graph"
 
+        x: Math.round((audioVisualizer.contentWidth - width) / 2)
         y: Math.round((audioVisualizer.height - height) / 2)
         width: audioVisualizer.graphWidth
         height: audioVisualizer.settings.graphHeight
+        opacity: audioVisualizer.settings.visualizerOpacity
+
+        Gradient {
+            id: sharedFill
+            stops: audioVisualizer.fillGradient ? audioVisualizer.fillGradient.stops.map(stop => fillStop.createObject(sharedFill, {
+                    position: 1 - stop.position,
+                    color: stop.color
+                })) : []
+        }
+
+        Component {
+            id: fillStop
+            GradientStop {}
+        }
+
+        component FilledArea: Item {
+            id: area
+            property real alpha: 1
+            clip: true
+
+            Rectangle {
+                readonly property real length: audioVisualizer.fillGradient ? Math.abs(graph.width * Math.sin(audioVisualizer.fillGradient.angle * Math.PI / 180)) + Math.abs(graph.height * Math.cos(audioVisualizer.fillGradient.angle * Math.PI / 180)) : 0
+                visible: audioVisualizer.fillGradient !== null
+                x: graph.width / 2 - width / 2 - area.x
+                y: graph.height / 2 - height / 2 - area.y
+                width: graph.width + graph.height
+                height: Math.max(1, length)
+                rotation: audioVisualizer.fillGradient ? audioVisualizer.fillGradient.angle : 0
+                gradient: sharedFill
+                opacity: area.alpha
+            }
+        }
 
         Repeater {
             model: audioVisualizer.settings.style === "bars" ? audioVisualizer.count : 0
 
             Rectangle {
+                id: bar
                 required property int index
+                readonly property real fade: audioVisualizer.fadeAt(Math.floor(audioVisualizer.settings.barGap / 2) + index * (audioVisualizer.settings.barWidth + audioVisualizer.settings.barGap) + audioVisualizer.settings.barWidth / 2)
                 readonly property int step: Math.round((audioVisualizer.settings.barWidth + audioVisualizer.settings.barGap) * audioVisualizer.ratio)
-                readonly property int heightPx: Math.max(1, Math.round(audioVisualizer.heightOf(audioVisualizer.samples[index] ?? 0) * audioVisualizer.ratio))
+                readonly property int heightPx: Math.max(1, Math.round(audioVisualizer.heightOf(audioVisualizer.samples?.[index] ?? 0) * audioVisualizer.ratio))
 
                 x: (Math.round(Math.floor(audioVisualizer.settings.barGap / 2) * audioVisualizer.ratio) + index * step) / audioVisualizer.ratio
                 y: (audioVisualizer.settings.mirror ? Math.floor((audioVisualizer.heightPx - heightPx) / 2) : audioVisualizer.heightPx - heightPx) / audioVisualizer.ratio
                 width: Math.max(1, Math.round(audioVisualizer.settings.barWidth * audioVisualizer.ratio)) / audioVisualizer.ratio
                 height: heightPx / audioVisualizer.ratio
-                color: Qt.alpha(audioVisualizer.settings.color, audioVisualizer.fadeAt(Math.floor(audioVisualizer.settings.barGap / 2) + index * (audioVisualizer.settings.barWidth + audioVisualizer.settings.barGap) + audioVisualizer.settings.barWidth / 2))
+                color: audioVisualizer.fillGradient ? "transparent" : Qt.alpha(audioVisualizer.settings.color, fade)
+
+                FilledArea {
+                    x: bar.x
+                    y: bar.y
+                    width: bar.width
+                    height: bar.height
+                    parent: bar.parent
+                    visible: audioVisualizer.fillGradient !== null
+                    alpha: bar.fade
+                }
             }
         }
 
@@ -157,7 +302,7 @@ Item {
 
                 required property int index
                 readonly property int start: index * dotColumns.columnPitch + Math.floor((dotColumns.columnPitch - audioVisualizer.settings.dotSize) / 2)
-                readonly property int lit: Math.max(1, Math.min(dotColumns.slots, Math.round(Math.max(0, Math.min(1, audioVisualizer.samples[index] ?? 0)) * dotColumns.slots)))
+                readonly property int lit: Math.max(1, Math.min(dotColumns.slots, Math.round(Math.max(0, Math.min(1, audioVisualizer.samples?.[index] ?? 0)) * dotColumns.slots)))
                 readonly property int first: audioVisualizer.settings.mirror ? Math.floor((dotColumns.slots - lit) / 2) : 0
                 readonly property int sizePx: Math.max(1, Math.round(audioVisualizer.settings.dotSize * audioVisualizer.ratio))
                 readonly property color dotColor: Qt.alpha(audioVisualizer.settings.color, audioVisualizer.fadeAt(start + audioVisualizer.settings.dotSize / 2))
@@ -173,23 +318,101 @@ Item {
                         readonly property int yPx: audioVisualizer.heightPx - column.sizePx - index * Math.max(1, Math.round(dotColumns.pitch * audioVisualizer.ratio))
 
                         visible: yPx >= 0 && index >= column.first && index < column.first + column.lit
+                        id: dot
                         y: yPx / audioVisualizer.ratio
                         width: column.sizePx / audioVisualizer.ratio
                         height: width
-                        color: column.dotColor
+                        color: audioVisualizer.fillGradient ? "transparent" : column.dotColor
+
+                        FilledArea {
+                            x: column.x + dot.x
+                            y: dot.y
+                            width: dot.width
+                            height: dot.height
+                            parent: graph
+                            visible: dot.visible && audioVisualizer.fillGradient !== null
+                            alpha: column.dotColor.a
+                        }
+                    }
+                }
+            }
+        }
+
+        Repeater {
+            readonly property real leftFade: Math.min(audioVisualizer.fadeLeft, audioVisualizer.fadeRight > 0 ? audioVisualizer.graphWidth / 2 : audioVisualizer.graphWidth)
+            readonly property real rightFade: Math.min(audioVisualizer.fadeRight, audioVisualizer.fadeLeft > 0 ? audioVisualizer.graphWidth / 2 : audioVisualizer.graphWidth)
+            readonly property var slices: {
+                const bounds = [];
+                const width = audioVisualizer.graphWidth;
+                for (let step = 0; leftFade > 0 && step < 16; step++)
+                    bounds.push([leftFade * step / 16, leftFade * (step + 1) / 16]);
+                bounds.push([leftFade, width - rightFade]);
+                for (let step = 0; rightFade > 0 && step < 16; step++)
+                    bounds.push([width - rightFade + rightFade * step / 16, width - rightFade + rightFade * (step + 1) / 16]);
+                return bounds;
+            }
+
+            model: audioVisualizer.slicedWave ? slices : []
+
+            Item {
+                id: slice
+                required property var modelData
+                x: modelData[0]
+                width: modelData[1] - modelData[0]
+                height: graph.height
+                clip: true
+                opacity: audioVisualizer.fadeAt((modelData[0] + modelData[1]) / 2)
+
+                Shape {
+                    x: -slice.x
+                    width: graph.width
+                    height: graph.height
+                    preferredRendererType: Shape.CurveRenderer
+
+                    ShapePath {
+                        strokeWidth: -1
+                        fillGradient: waveFill
+
+                        PathSvg {
+                            path: audioVisualizer.wavePath
+                        }
                     }
                 }
             }
         }
 
         Shape {
-            visible: audioVisualizer.settings.style === "waves"
+            visible: audioVisualizer.settings.style === "waves" && !audioVisualizer.slicedWave
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
 
             ShapePath {
                 strokeWidth: -1
+                fillGradient: audioVisualizer.fillGradient ? waveFill : waveFade
+
+                PathSvg {
+                    path: audioVisualizer.wavePath
+                }
+            }
+
+            LinearGradient {
+                id: waveFill
+                readonly property real radians: (audioVisualizer.fillGradient?.angle ?? 0) * Math.PI / 180
+                readonly property real half: (Math.abs(graph.width * Math.sin(radians)) + Math.abs(graph.height * Math.cos(radians))) / 2
+                x1: graph.width / 2 - Math.sin(radians) * half
+                y1: graph.height / 2 + Math.cos(radians) * half
+                x2: graph.width / 2 + Math.sin(radians) * half
+                y2: graph.height / 2 - Math.cos(radians) * half
+                stops: audioVisualizer.fillGradient ? audioVisualizer.fillGradient.stops.map(stop => fillStop.createObject(waveFill, {
+                        position: stop.position,
+                        color: stop.color
+                    })) : []
+            }
+
+            ShapePath {
+                strokeWidth: -1
                 fillGradient: LinearGradient {
+                    id: waveFade
                     x1: 0
                     x2: audioVisualizer.graphWidth
 
@@ -220,11 +443,47 @@ Item {
                     }
                 }
 
-                PathSvg {
-                    path: audioVisualizer.settings.style === "waves" ? wave.path(audioVisualizer.samples) : ""
-                }
             }
         }
+    }
+
+    Label {
+        id: labelProbe
+        visible: false
+        text: audioVisualizer.labelText
+        font: audioVisualizer.settings.labelFont
+    }
+
+    FontMetrics {
+        id: labelMetrics
+        font: labelProbe.font
+    }
+
+    TextMetrics {
+        id: labelTextMetrics
+        font: labelProbe.font
+        text: audioVisualizer.labelText
+    }
+
+    MarqueeLabel {
+        id: marquee
+        objectName: "mediaLabel"
+        x: Math.round((audioVisualizer.contentWidth - width) / 2)
+        y: Math.round((audioVisualizer.height - height) / 2)
+        width: Math.ceil(audioVisualizer.labelWidth || 0)
+        height: labelProbe.implicitHeight || 0
+        visible: audioVisualizer.labelShown
+        text: audioVisualizer.labelText
+        font: labelProbe.font
+        color: audioVisualizer.settings.labelColor
+        background: audioVisualizer.settings.labelBackground
+        scrolling: audioVisualizer.settings.scrollingLabel.enabled
+        speed: audioVisualizer.settings.scrollingLabel.speed
+        delay: audioVisualizer.settings.scrollingLabel.delay
+        style: audioVisualizer.settings.scrollingLabel.style
+        separator: audioVisualizer.settings.scrollingLabel.separator
+        fadeWidth: audioVisualizer.settings.scrollingLabel.edgeFade ? (audioVisualizer.settings.scrollingLabel.fadeWidth || 0) : 0
+        textWidth: labelTextMetrics.advanceWidth || 0
     }
 
     QtObject {
