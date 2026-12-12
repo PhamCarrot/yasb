@@ -20,6 +20,7 @@ YASB comes with these widgets. Put a widget on a bar by its id, as
 | Komorebi workspaces | `KomorebiWorkspaces` | Workspaces of the Komorebi tiling window manager. |
 | Launchpad | `Launchpad` | All your apps in one grid, with your own groups. |
 | Media | `Media` | What's playing on your PC. |
+| Media V2 | `MediaV2` | The fork's media player with an equalizer, audio settings and lyrics. See [Media V2](./Media-V2). |
 | Memory | `Memory` | Your memory usage. |
 | Microphone | `Microphone` | Your microphone. |
 | Network | `Network` | Your network connection. |

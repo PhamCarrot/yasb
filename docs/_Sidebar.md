@@ -17,6 +17,9 @@
     - [YASB Cloud](./Cloud)
 - Help:
     - [Troubleshooting](./Troubleshooting)
+- This fork:
+    - [Fork guide](./Fork)
+    - [Media V2](./Media-V2)
 - Services:
     - [Active window](./(Service)-ActiveWindow)
     - [Audio visualizer](./(Service)-AudioVisualizer)
