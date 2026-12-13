@@ -87,3 +87,44 @@ def test_service_answers_from_disk_and_saves_what_it_finds(
         assert disk.load(other) == ("ready", DOCUMENT, "")
     finally:
         service.shutdown()
+
+
+@pytest.mark.parametrize("raw", ["[]", "null", "42", '"text"'])
+def test_invalid_json_shape_is_a_cache_miss(tmp_path: Path, raw: str) -> None:
+    disk = LyricsDiskCache(tmp_path)
+    disk._file(QUERY).write_text(raw)
+    assert disk.load(QUERY) is None
+
+
+def test_slow_plain_save_cannot_replace_word_upgrade(
+    tmp_path: Path, qapp: QGuiApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from core.services.media_v2.lyrics import service as service_module
+    from core.services.media_v2.lyrics.service import LyricsService, LyricsState
+
+    pending: list[tuple[Callable[[], object], Callable[[object, str], None]]] = []
+
+    def delay(work: Callable[[], object], done: Callable[[object, str], None], _failure: str) -> None:
+        pending.append((work, done))
+
+    monkeypatch.setattr(service_module, "run_in_worker", delay)
+
+    def no_pump(_service: LyricsService) -> None:
+        pass
+
+    monkeypatch.setattr(LyricsService, "_pump", no_pump)
+    service = LyricsService(disk=LyricsDiskCache(tmp_path))
+    try:
+        service.watch("test", QUERY)
+        job = service._queue[QUERY.normalized()]
+        service._publish(job, LyricsState("ready", LyricsDocument(plain="first")))
+        service._publish(job, LyricsState("ready", DOCUMENT))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            while pending:
+                work, done = pending.pop()
+                done(pool.submit(work).result(timeout=3), "")
+        assert LyricsDiskCache(tmp_path).load(QUERY) == ("ready", DOCUMENT, "")
+    finally:
+        service.shutdown()

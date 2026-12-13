@@ -377,3 +377,37 @@ def test_theme_swap_and_bar_teardown_emit_no_warnings(capture: FakeCaptureServic
         qInstallMessageHandler(previous)
     relevant = [m for m in msgs if "QFontDatabase:" not in m and "QObject::disconnect" not in m]
     assert not relevant
+
+
+@pytest.mark.parametrize("show", [False, True])
+def test_playback_callbacks_and_hotkey_target_selected_session(
+    capture: FakeCaptureService, media: MediaService, monkeypatch: pytest.MonkeyPatch, show: bool
+) -> None:
+    calls: list[tuple[str, str]] = []
+    for name in ("play_pause", "next", "previous"):
+
+        def record(sid: str, action: str = name) -> None:
+            calls.append((action, sid))
+
+        monkeypatch.setattr(media, name, record)
+    widget, window, warnings, engine = load_widget(showLabel=show)
+    try:
+        widget.property("settings").setProperty(
+            "keybindings", engine.toScriptValue([{"keys": "ctrl+alt+p", "action": "previous"}])
+        )
+        publish(media, session("a", "First"), session("b", "Second"), active="b", manual="b")
+        [hotkey] = widget.findChildren(Hotkey)
+        hotkey.activated.emit()
+        widget.property("settings").setProperty("onLeft", "play_pause")
+        widget.property("settings").setProperty("onRight", "next")
+        for action in ("play_pause", "next"):
+            QMetaObject.invokeMethod(widget, "runAction", Q_ARG(str, action))
+        assert calls == [("previous", "b"), ("play_pause", "b"), ("next", "b")]
+        selected: list[str | None] = []
+        monkeypatch.setattr(media, "select_session", selected.append)
+        widget.property("settings").setProperty("onMiddle", "automatic_selection")
+        QMetaObject.invokeMethod(widget, "runAction", Q_ARG(str, "automatic_selection"))
+        assert selected == [None]
+        assert not warnings
+    finally:
+        unload(widget, window)

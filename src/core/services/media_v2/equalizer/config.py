@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import threading
 from collections.abc import Callable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -39,7 +39,7 @@ from core.services.media_v2.native.route import NativeApoRoute, NativeAudioState
 
 logger = logging.getLogger("EqualizerAPO")
 _REGISTRY_PATH = r"SOFTWARE\EqualizerAPO"
-_GUID_RE = re.compile(r"^\{[0-9a-fA-F-]{36}\}$")
+_GUID_RE = re.compile(r"^\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}$", re.I)
 _MANAGED_BLOCK_RE = re.compile(rf"(?ms)^\s*{re.escape(BEGIN_MARKER)}\s*$.*?^\s*{re.escape(END_MARKER)}\s*$")
 _STOCK_GRAPHIC_FREQS = (25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000)
 _PREAMP_RE = re.compile(r"^\s*Preamp\s*:\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*dB\s*$", re.IGNORECASE)
@@ -90,7 +90,7 @@ def validate_gains(gains: Sequence[float]) -> tuple[float, ...]:
     values = tuple(float(value) for value in gains)
     if len(values) != len(FREQUENCIES):
         raise ValueError("Equalizer APO requires exactly 10 gains")
-    if any(value < -12.0 or value > 12.0 for value in values):
+    if any(not -12.0 <= value <= 12.0 for value in values):
         raise ValueError("Equalizer APO gains must be between -12 and +12 dB")
     return values
 
@@ -132,6 +132,8 @@ def render_managed_config(
     if not enabled:
         values = (0.0,) * len(FREQUENCIES)
     preamp = automatic_preamp(values) if auto_preamp else float(preamp_db)
+    if not -24 <= preamp <= 12:
+        raise ValueError("Equalizer APO preamp must be between -24 and +12 dB")
     lines = [
         "# Media Widget V2 managed Equalizer APO configuration.",
         "# Changes may be overwritten while YASB is running.",
@@ -190,6 +192,22 @@ def _parse_graphic_eq(line: str) -> tuple[tuple[float, float], ...] | None:
     return tuple(pairs)
 
 
+def _saved_graphic_gains(payload: bytes) -> tuple[float, ...]:
+    """Restore only a complete file produced by our renderer, never a partial or native route."""
+    text = payload.decode("utf-8-sig").replace("\r\n", "\n")
+    lines = text.splitlines()
+    pairs = _parse_graphic_eq(lines[7]) if len(lines) >= 8 else None
+    preamp = _PREAMP_RE.fullmatch(lines[6]) if pairs else None
+    if pairs and preamp:
+        gains = validate_gains([gain for _, gain in pairs])
+        expected = render_managed_config(
+            gains, lines[3].removeprefix("Device: "), auto_preamp=False, preamp_db=float(preamp.group(1))
+        )
+        if expected == text:
+            return gains
+    raise ValueError("Unrecognized saved Graphic EQ file. Check the processor and restore a valid backup.")
+
+
 def _active_config_lines(config_text: str) -> list[tuple[int, str]]:
     """Return active non-comment lines outside the managed YASB block."""
     active: list[tuple[int, str]] = []
@@ -221,11 +239,8 @@ def _is_stock_graphic_eq(line: str) -> bool:
     graphic = _parse_graphic_eq(line)
     if graphic is None or len(graphic) != len(_STOCK_GRAPHIC_FREQS):
         return False
-    frequencies = tuple(round(frequency) for frequency, _gain in graphic)
-    return (
-        frequencies == _STOCK_GRAPHIC_FREQS
-        and all(abs(frequency - round(frequency)) < 1e-9 for frequency, _gain in graphic)
-        and all(abs(gain) < 1e-9 for _frequency, gain in graphic)
+    return tuple(frequency for frequency, _ in graphic) == _STOCK_GRAPHIC_FREQS and all(
+        abs(gain) < 1e-9 for _frequency, gain in graphic
     )
 
 
@@ -262,7 +277,7 @@ def analyze_existing_config(config_text: str) -> ExistingConfigAnalysis:
             preamp
             and abs(float(preamp.group(1)) + 6.0) < 1e-9
             and include
-            and _include_basename(include.group(1)) == "example.txt"
+            and include.group(1).strip('"').casefold() == "example.txt"
             and _is_stock_graphic_eq(active[2][1])
         ):
             return ExistingConfigAnalysis(
@@ -316,29 +331,43 @@ def neutralize_stock_config(config_text: str, analysis: ExistingConfigAnalysis) 
     return "".join(rewritten)
 
 
-def insert_managed_include(config_text: str, newline: str = "\n") -> tuple[str, bool]:
+def insert_managed_include(config_text: str, newline: str = "\n", *, directory: Path | None = None) -> tuple[str, bool]:
     """Install one managed block, upgrading one bare YASB Include when safe."""
     starts = config_text.count(BEGIN_MARKER)
     ends = config_text.count(END_MARKER)
-    if starts == 1 and ends == 1 and _MANAGED_BLOCK_RE.search(config_text):
-        return config_text, False
-    if starts or ends:
-        raise ValueError("Equalizer APO config contains an incomplete or duplicate YASB marker block")
-
     lines = config_text.splitlines(keepends=True)
-    bare_lines: list[int] = []
+    managed_lines: list[int] = []
     for index, raw in enumerate(lines):
         stripped = raw.strip()
         if not stripped or stripped.startswith("#"):
             continue
         include = _INCLUDE_LINE_RE.fullmatch(stripped)
         if include and _include_basename(include.group(1)) == MANAGED_FILENAME.casefold():
-            bare_lines.append(index)
-    if len(bare_lines) > 1:
+            path = include.group(1).strip()
+            if path.startswith('"') and path.endswith('"'):
+                path = path[1:-1]
+            if Path(path) != Path(MANAGED_FILENAME) and (
+                directory is None or Path(path) != directory / MANAGED_FILENAME
+            ):
+                raise ValueError("YASB Include points outside the managed location")
+            managed_lines.append(index)
+    if starts or ends:
+        if starts != 1 or ends != 1 or not _MANAGED_BLOCK_RE.search(config_text):
+            raise ValueError("Equalizer APO config contains an incomplete or duplicate YASB marker block")
+        stripped_lines = [line.strip() for line in lines]
+        active = [
+            i
+            for i in range(stripped_lines.index(BEGIN_MARKER) + 1, stripped_lines.index(END_MARKER))
+            if stripped_lines[i] and not stripped_lines[i].startswith("#")
+        ]
+        if len(managed_lines) != 1 or active != managed_lines:
+            raise ValueError(f"Expected exactly one active {INCLUDE_LINE} inside the YASB block")
+        return config_text, False
+    if len(managed_lines) > 1:
         raise ValueError("Equalizer APO config contains multiple bare YASB Include lines")
 
-    if len(bare_lines) == 1:
-        index = bare_lines[0]
+    if len(managed_lines) == 1:
+        index = managed_lines[0]
         raw = lines[index]
         content = raw.rstrip("\r\n")
         line_ending = raw[len(content) :] or newline
@@ -382,12 +411,16 @@ def read_config_text(path: Path) -> ConfigText:
 
 
 def atomic_write_text(path: Path, text: str, encoding: str = "utf-8") -> None:
+    _atomic_write_bytes(path, text.encode(encoding))
+
+
+def _atomic_write_bytes(path: Path, payload: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     temporary_path = Path(temporary)
     try:
-        with os.fdopen(fd, "w", encoding=encoding, newline="") as handle:
-            handle.write(text)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary_path, path)
@@ -397,6 +430,21 @@ def atomic_write_text(path: Path, text: str, encoding: str = "utf-8") -> None:
         except Exception:
             pass
         raise
+
+
+@dataclass(frozen=True)
+class _ParentUpdate:
+    path: Path
+    original: ConfigText
+    updated: str
+
+    def commit(self) -> None:
+        if read_config_text(self.path) != self.original:
+            raise OSError("Parent configuration changed during setup")
+        backup = self.path.with_name(BACKUP_FILENAME)
+        if not backup.exists():
+            shutil.copy2(self.path, backup)
+        atomic_write_text(self.path, self.updated, self.original.encoding)
 
 
 class EqualizerApoConfigManager:
@@ -451,7 +499,7 @@ class EqualizerApoConfigManager:
     def external_filters(self) -> bool:
         return self._external_filters
 
-    def _prepare_parent(self, manage_include: bool) -> ApoApplyResult | None:
+    def _prepare_parent(self, manage_include: bool) -> ApoApplyResult | _ParentUpdate | None:
         self._external_filters = False
         self._analysis = ExistingConfigAnalysis(ExistingConfigKind.UNKNOWN, False)
         self._stock_neutralized = False
@@ -485,63 +533,21 @@ class EqualizerApoConfigManager:
         analysis = analyze_existing_config(config.text)
         self._analysis = analysis
         self._external_filters = analysis.external_filters
-        starts = config.text.count(BEGIN_MARKER)
-        ends = config.text.count(END_MARKER)
-        marker_valid = starts == 1 and ends == 1 and _MANAGED_BLOCK_RE.search(config.text) is not None
-
-        if (starts or ends) and not marker_valid:
-            return ApoApplyResult(
-                "Equalizer APO — setup required",
-                "The existing YASB marker block is incomplete or duplicated; fix config.txt manually.",
-                external_filters=self._external_filters,
-            )
-
-        # A correct marker installed by an older YASB build is already usable.
-        # With manage_include enabled we may still neutralize the *known stock*
-        # sample chain once, after preserving the pre-YASB parent config.
-        if marker_valid and (not manage_include or analysis.kind != ExistingConfigKind.STOCK):
-            return None
-
-        if not marker_valid and not manage_include:
-            return ApoApplyResult(
-                "Equalizer APO — setup required",
-                f"Add these lines to {parent}:\n{BEGIN_MARKER}\n{INCLUDE_LINE}\n{END_MARKER}",
-                external_filters=self._external_filters,
-            )
-
-        backup = config_path / BACKUP_FILENAME
         try:
-            if not backup.exists():
-                shutil.copy2(parent, backup)
-
-            updated = config.text
-            changed = False
-            if analysis.kind == ExistingConfigKind.STOCK:
-                updated = neutralize_stock_config(updated, analysis)
-                changed = updated != config.text
-                self._stock_neutralized = changed
-
-            if not marker_valid:
-                updated, include_changed = insert_managed_include(updated, config.newline)
-                changed = changed or include_changed
-
-            if changed:
-                atomic_write_text(parent, updated, config.encoding)
-
-            verified = read_config_text(parent).text
-            if verified.count(BEGIN_MARKER) != 1 or verified.count(END_MARKER) != 1:
-                raise OSError("managed Include marker verification failed")
-            _verified_again, include_changed = insert_managed_include(verified, config.newline)
-            if include_changed:
-                raise OSError("managed Include verification failed")
-
-            self._analysis = analyze_existing_config(verified)
-            self._external_filters = self._analysis.external_filters
-            if self._stock_neutralized:
-                self._external_filters = False
-                logger.info("Equalizer APO stock/sample config neutralized after backup")
-            else:
-                logger.info("Equalizer APO managed include installed")
+            updated, include_changed = insert_managed_include(config.text, config.newline, directory=config_path)
+            if not manage_include and include_changed:
+                return ApoApplyResult(
+                    "Equalizer APO — setup required",
+                    f"Add these lines to {parent}:\n{BEGIN_MARKER}\n{INCLUDE_LINE}\n{END_MARKER}",
+                    external_filters=self._external_filters,
+                )
+            if manage_include and analysis.kind == ExistingConfigKind.STOCK:
+                updated = neutralize_stock_config(config.text, analysis)
+                updated, _ = insert_managed_include(updated, config.newline, directory=config_path)
+                self._stock_neutralized = True
+            if updated == config.text:
+                return None
+            return _ParentUpdate(parent, config, updated)
         except PermissionError as error:
             return ApoApplyResult(
                 "Equalizer APO — write access denied",
@@ -554,7 +560,6 @@ class EqualizerApoConfigManager:
                 f"Could not update {parent}: {error}",
                 external_filters=self._external_filters,
             )
-        return None
 
     def apply(
         self,
@@ -570,6 +575,17 @@ class EqualizerApoConfigManager:
     ) -> ApoApplyResult:
         with self._write_lock:
             options = ApoWriteOptions.snapshot(apo_options)
+            # Recheck discovery for every attempt. Bind restore and write to
+            # the same installation even if the registry changes mid-job.
+            self._installation_checked = False
+            installation = self.installation
+            if restore and options.processor == "graphic_eq" and installation is not None:
+                try:
+                    gains = _saved_graphic_gains((installation.config_path / MANAGED_FILENAME).read_bytes())
+                except FileNotFoundError:
+                    pass  # First use after unavailable registry discovery.
+                except (OSError, ValueError) as error:
+                    return ApoApplyResult("Equalizer APO — setup required", str(error))
             result = self._apply(
                 gains,
                 output,
@@ -623,7 +639,13 @@ class EqualizerApoConfigManager:
             try:
                 # Validate everything before parent preparation can change files.
                 build_device_selector(output.endpoint_guid)
-                if native is None or native.target != self.target_key() or native.options != apo_options.native:
+                installation = self.installation
+                if (
+                    native is None
+                    or installation is None
+                    or native.target != os.path.normcase(str((installation.config_path / MANAGED_FILENAME).resolve()))
+                    or native.options != apo_options.native
+                ):
                     raise ValueError("Native DSP needs a validated route owned by the shared writer")
                 values = validate_gains(gains) if enabled else (0.0,) * len(FREQUENCIES)
                 parameters = native_parameters(values, audio, apo_options.auto_preamp, apo_options.preamp_db)
@@ -634,12 +656,9 @@ class EqualizerApoConfigManager:
                 return ApoApplyResult("Native DSP unavailable", str(error))
         elif apo_options.processor != "graphic_eq":
             return ApoApplyResult("Unknown audio processor", apo_options.processor)
-        # Discovery and parent readiness belong to this attempt, not the lifetime
-        # of a popup/manager. A repaired or externally changed setup must be read.
-        self._installation_checked = False
         installation = self.installation
         setup = self._prepare_parent(bool(apo_options.manage_include))
-        if setup is not None:
+        if isinstance(setup, ApoApplyResult):
             return setup
         if installation is None:
             return ApoApplyResult("Visual only — Equalizer APO not installed")
@@ -665,16 +684,30 @@ class EqualizerApoConfigManager:
             try:
                 current = target.read_bytes()
             except FileNotFoundError:
-                current = b""
+                current = None
             if commit is not None:
                 assert native is not None
                 backup = target.with_suffix(target.suffix + ".yasb-native-backup")
                 if current and not backup.exists():
                     shutil.copy2(target, backup)
                 native.persist(commit)
-            if payload.encode("utf-8") != current:
+            changed = payload.encode("utf-8") != current
+            if changed:
                 atomic_write_text(target, payload, "utf-8")
-                logger.debug("Equalizer APO managed EQ updated for %s", output.endpoint_guid)
+            if setup is not None:
+                # Enable the include only once its target exists. Undo our leaf
+                # replacement if another editor or a denied write blocks setup.
+                try:
+                    setup.commit()
+                except OSError, ValueError:
+                    if changed and target.read_bytes() == payload.encode("utf-8"):
+                        if current is None:
+                            target.unlink()
+                        else:
+                            _atomic_write_bytes(target, current)
+                    raise
+                self._analysis = analyze_existing_config(setup.updated)
+                self._external_filters = self._analysis.external_filters
         except PermissionError as error:
             return ApoApplyResult(
                 "Equalizer APO — write access denied",

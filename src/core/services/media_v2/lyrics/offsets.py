@@ -1,5 +1,6 @@
 import json
 import logging
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
@@ -10,6 +11,10 @@ from core.utils.system import app_data_path
 
 LIMIT_MS = 10000
 MAX_TRACKS = 500
+
+
+def _rounded_offset(value: int) -> int:
+    return round(max(-LIMIT_MS, min(LIMIT_MS, value)) / 100) * 100
 
 
 def offset_key(query: LyricsQuery | None) -> str:
@@ -35,7 +40,15 @@ class LyricsOffsets(QObject):
         self._offsets: dict[str, int] = {}
         try:
             data = cast(dict[str, Any], json.loads(file.read_text(encoding="utf-8")))
-            self._offsets = {str(key): int(value) for key, value in data.items() if int(value)}
+            for key, raw in data.items():
+                try:
+                    value = _rounded_offset(int(raw))
+                except ValueError, TypeError, OverflowError:
+                    continue
+                if value:
+                    self._offsets[key] = value
+                    if len(self._offsets) > MAX_TRACKS:
+                        del self._offsets[next(iter(self._offsets))]
         except FileNotFoundError:
             pass
         except (OSError, ValueError, TypeError, AttributeError) as error:
@@ -48,7 +61,7 @@ class LyricsOffsets(QObject):
         key = offset_key(query)
         if not key:
             return
-        value = max(-LIMIT_MS, min(LIMIT_MS, round(value / 100) * 100))
+        value = _rounded_offset(value)
         if self._offsets.get(key, 0) == value:
             return
         self._offsets.pop(key, None)
@@ -67,4 +80,5 @@ class LyricsOffsets(QObject):
             temp.replace(self.file)
         except OSError as error:
             logging.warning("Could not save lyric offsets: %s", error)
-            temp.unlink(missing_ok=True)
+            with suppress(OSError):
+                temp.unlink(missing_ok=True)

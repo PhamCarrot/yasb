@@ -5,7 +5,7 @@ the player selector, a ten band equalizer, audio settings for the native process
 visualizer widget of the fork also shows the playing title and artist; see [Audio visualizer label](#audio-visualizer-label).
 
 Add `MediaV2` to a slot of a bar in `config.yaml`. To change its options, install its settings file with
-`yasbc addons install MediaV2`, or import your YASB 2 options (see [Importing from YASB 2](#importing-from-yasb-2)),
+`yasbc addons install MediaV2` (from the source checkout use `python src/cli.py addons install MediaV2`), or import your YASB 2 options (see [Importing from YASB 2](#importing-from-yasb-2)),
 then edit `widgets\MediaV2\MediaV2.qml` in your config folder.
 
 ## Settings
@@ -18,6 +18,7 @@ colours from the few below.
 | Setting | Default | Values |
 | --- | --- | --- |
 | `hideEmpty` | `false` | hides the widget while nothing plays |
+| `compact` | `false` | starts the bar with reduced spacing and smaller controls |
 | `barStyle` | `"standard"` | `standard`, `minimal`, `ambient`, `mini` |
 | `infoMode` | `"duration"` | `duration`, `artist`: the second line under the title |
 | `maxLabelWidth` | `120` | the title's widest size, in pixels |
@@ -79,8 +80,11 @@ keyboard on the first control; Escape closes it. Ctrl+Tab and Ctrl+Shift+Tab swi
 | `border` | `animated`, `artworkColors`, `colors` (up to three; the accent when empty), `rotationDuration` |
 | `lyrics` | `alignment`, `fontFamily`, `fontSize`, `lineHeight`, `glow`, `glowTarget` (`line`, `sung`), `wordHighlight` (`step`, `sweep`), `lineSweep`, `sweepSoftness`, `unsungOpacity`, `edgeFade`, `autoLookup`, `preferWordTimed`, `providers` (in order: `lrclib`, `netease`, `better_lyrics`, `musixmatch`), `musixmatchApiKey`, `color`, `activeColor` |
 
-The equalizer writes Equalizer APO only with `backend: "equalizer_apo"` and `apoEnabled: true`; it starts the first
-time the popup opens.
+The default `backend: "visual"` leaves audio unchanged. To use Equalizer APO, follow the
+[setup guide](./Fork.md#equalizer-apo-and-the-native-processor). On first open, Graphic EQ restores
+the saved ten-band curve. With no saved file it uses the configured preset. An unrecognized file
+stays untouched. Check the processor and file before choosing Retry. With `apoAutoPreamp: false`,
+`apoPreampDb` must be between −24 and +12 dB.
 
 ## Popup sections
 
@@ -118,7 +122,9 @@ The audio visualizer widget can show the playing title and artist over the bars:
 `{artist}` and `{s}` for the separator; an invalid template shows the title), `separator`, `maxLabelLength`,
 `visualizerOpacity`, `scrollingLabel { enabled, speed, delay, style, separator, edgeFade, fadeWidth }`, `labelColor`,
 `labelBackground`, `labelFont`, `fill` (a colour or a CSS `linear-gradient(...)`), and `onLeft`, `onMiddle`,
-`onRight` and `keybindings` with the actions above.
+`onRight` and `keybindings`. The visualizer supports `play_pause`, `previous`, `next`, `automatic_selection`,
+`exec <command>` and `do_nothing`. Playback actions work with the label hidden. The popup and compact
+mode actions belong to Media V2.
 
 ## Importing from YASB 2
 
@@ -133,7 +139,8 @@ every effective YASB 2 value it can carry over (old option names are migrated li
 colours, lyric line styles, margins and timings now follow the theme and YASB 3's defaults; preset motion styles, easings,
 stagger, speed and effects other than `lightning` and `none` become the lightning glide, with a note), keeps a `.bak` of a file it replaces,
 and lists where each widget was in your YASB 2 bars. With `use_default_styles: false` the colours and the font come
-from your stylesheet. Without `--output` it only prints the report. `class_name` has no YASB 3 equivalent.
+from your stylesheet. Local CSS imports resolve from the config folder. The report lists skipped files.
+The importer checks the generated QML before replacing any files. Without `--output` it only prints the report. `class_name` has no YASB 3 equivalent.
 
 Your saved equalizer and native audio settings stay where they are: the `media-dsp` folder in your config folder and
 Equalizer APO's `config.txt` are read as they are.

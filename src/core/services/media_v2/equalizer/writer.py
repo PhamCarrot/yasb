@@ -292,6 +292,8 @@ class EqualizerApoWriter(QObject):
                 generation=request.generation,
                 restore=request.restore,
             )
+        if request.restore:
+            return request.manager.apply(request.gains, request.output, request.options, restore=True)
         return request.manager.apply(request.gains, request.output, request.options)
 
     def observe_native(self, key: str) -> NativeObservation:

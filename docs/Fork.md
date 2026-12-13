@@ -1,6 +1,6 @@
 # Fork guide
 
-This repository is a fork of [YASB](https://github.com/amnweb/yasb). It follows YASB's `main` (YASB 3) and adds the
+This repository is a fork of [YASB](https://github.com/amnweb/yasb). Its `v3-beta` branch adds the
 [Media V2](./Media-V2) widget, the audio visualizer label, an importer from YASB 2, and an updater that reads this
 fork's releases.
 
@@ -8,7 +8,8 @@ fork's releases.
 
 | Branch | What it is |
 | --- | --- |
-| `main` | YASB 3 with this fork's features. |
+| `main` | Mirrors upstream YASB 3. |
+| `v3-beta` | YASB 3 with this fork's features. |
 | `v2` | The YASB 2 version of this fork, kept as it was. It gets no new work. |
 
 ## What differs from YASB
@@ -53,7 +54,20 @@ python build.py bdist_msi
 Media V2's equalizer works on its own as a visual equalizer. To change the sound:
 
 1. Install [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) for your output device.
-2. Set `equalizer { backend: "equalizer_apo"; apoEnabled: true }` in your Media V2 settings file.
+2. In the widget's `settings` block, set `equalizer { backend: "equalizer_apo" }`.
+3. Back up Equalizer APO's `config.txt`. By default `apoManageInclude` is false, so add this block once
+   to that file before opening the popup.
+
+```text
+# BEGIN YASB MEDIA V2 EQ
+Include: yasb-media-v2-eq.txt
+# END YASB MEDIA V2 EQ
+```
+
+Alternatively, `apoManageInclude: true` lets YASB back up the parent file, add the block and comment
+out the recognized stock sample chain. A broken or duplicate block requires manual repair. To undo
+automatic setup, review the original `config.txt.yasb-backup` and restore the relevant lines. Preserve
+any edits made after the backup.
 
 The native processor (balance, mono, swap, dynamics, adaptive EQ) is set up as in
 `src/core/services/media_v2/native/README.md`.
@@ -77,6 +91,7 @@ can't read a YASB 2 `config.yaml`: run YASB's setup, or write a YASB 3 one, and 
 ```powershell
 git remote add upstream https://github.com/amnweb/yasb.git
 git fetch upstream
+git switch v3-beta
 git merge upstream/main
 ```
 
@@ -91,8 +106,14 @@ python -m pytest -q
 ruff check src tests
 ruff format --check src tests
 pyright
-cd src; python -m core.qml_typegen --check; cd ..
+cd src
+python -m core.qml_typegen
+python -m core.qml_typegen --check
+cd ..
 python -m src.build_shaders --check
 ```
+
+For strict type checking of the optional media-session test, the development environment also needs
+`winrt-windows-media-core==4!10.0.28000.2957` and `winrt-windows-media-playback==4!10.0.28000.2957`.
 
 `YASB_GPU_SMOKE=1` adds a Direct3D 11 test of the shaders, and `YASB_LIVE_MEDIA=1` a test with two real media sessions.

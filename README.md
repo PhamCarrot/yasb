@@ -23,7 +23,7 @@
 <br/>
 
 > [!NOTE]
-> YASB 3 is still in development upstream. This fork follows YASB's `main` and adds only the features below. The
+> YASB 3 is still in development upstream. The `v3-beta` branch contains this fork's media features. The
 > YASB 2 version of this fork lives on the [`v2`](https://github.com/PhamCarrot/yasb/tree/v2) branch.
 
 ## What this fork adds
@@ -49,14 +49,14 @@
 No release is published yet. Run it from source (Windows 11 x64, Python 3.15 or newer):
 
 ```powershell
-git clone https://github.com/PhamCarrot/yasb.git
+git clone --branch v3-beta https://github.com/PhamCarrot/yasb.git
 cd yasb
 python -m pip install -e ".[dev]"
 python src/main.py
 ```
 
 The first start opens YASB's setup. Then add `MediaV2` (and `AudioVisualizer`) to a bar in `config.yaml`, and run
-`yasbc addons install MediaV2` to get its settings file. [Media V2](./docs/Media-V2.md) lists every setting.
+`python src/cli.py addons install MediaV2` from the checkout to get its settings file. [Media V2](./docs/Media-V2.md) lists every setting.
 
 Coming from this fork's YASB 2? See [Importing from YASB 2](./docs/Media-V2.md#importing-from-yasb-2).
 

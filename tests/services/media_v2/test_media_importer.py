@@ -227,3 +227,73 @@ def test_yasb_2_options_fold_into_the_yasb_3_settings() -> None:
     assert set(groups) == {"equalizer", "disc", "background", "border", "lyrics"}
     assert any("buttons now take the album art's shape" in note for note in notes)
     assert any("only draws the bands" in note for note in notes)
+
+
+def test_import_compact_and_css_alpha_in_loaded_widgets(
+    config_dir: Path, qapp: QGuiApplication, media: MediaService
+) -> None:
+    config = config_dir / "config.yaml"
+    config.write_text(config.read_text("utf-8").replace("compact: false", "compact: true"), encoding="utf-8")
+    (config_dir / "palette.css").write_text('@import "styles.css"; :root { --tone: #cba6f733; }')
+    (config_dir / "styles.css").write_text("""
+        @import url("palette.css");
+        .media-v2-widget .media-title { color: var(--tone); }
+        @import "missing.css";
+        .audio-visualizer-widget .media-label { color: #cba6f733; }
+    """)
+    files, report = importer.convert(config_dir)
+    paths = importer.write(files, config_dir / "widgets")
+    for path in paths:
+        widget, warnings = load(path)
+        try:
+            assert not warnings
+            name = "textColor" if path.stem == "MediaV2" else "labelColor"
+            assert widget.property("settings").property(name) == QColor(203, 166, 247, 51)
+            if path.stem == "MediaV2":
+                assert widget.property("compactTarget") is True
+        finally:
+            sip.delete(widget)
+    assert any("missing.css" in line for line in report)
+    assert importer.color("#33cba6f7") == "#33cba6f7"
+
+
+@pytest.mark.parametrize("failure", ["invalid", "replace", "success"])
+def test_import_preserves_last_working_widget_and_backup(
+    config_dir: Path, qapp: QGuiApplication, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    files, _ = importer.convert(config_dir)
+    output = config_dir / "widgets"
+    folder = output / "MediaV2"
+    folder.mkdir(parents=True)
+    target = folder / "MediaV2.qml"
+    backup = folder / "MediaV2.qml.bak"
+    manifest = folder / "manifest.json"
+    target.write_bytes(b"original")
+    backup.write_bytes(b"earlier backup")
+    manifest.write_bytes(b"{}")
+    if failure == "invalid":
+        files["AudioVisualizer"] = "not valid QML"
+    if failure == "replace":
+        replace = Path.replace
+
+        def denied(self: Path, destination: Path) -> Path:
+            if destination == target:
+                raise PermissionError("injected")
+            return replace(self, destination)
+
+        monkeypatch.setattr(Path, "replace", denied)
+    if failure == "success":
+        importer.write(files, output)
+        assert target.read_text("utf-8") == files["MediaV2"]
+        assert backup.read_bytes() == b"original"
+        assert manifest.read_bytes() != b"{}"
+    else:
+        with pytest.raises((ValueError, PermissionError)):
+            importer.write(files, output)
+        assert target.read_bytes() == b"original" and backup.read_bytes() == b"earlier backup"
+        assert manifest.read_bytes() == b"{}"
+
+
+@pytest.mark.parametrize("bad", ["rgba(1,2)", "rgb(foo,0,1)", "rgba(3,4,5,bad)", "rgb(1e999,1,1)"])
+def test_bad_css_color_does_not_abort_import(bad: str) -> None:
+    assert importer.color(bad) is None

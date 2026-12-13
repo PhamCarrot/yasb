@@ -6,6 +6,7 @@ from PyQt6.QtCore import QObject, pyqtProperty, pyqtSignal, pyqtSlot
 from PyQt6.QtQml import QJSValue
 
 from core.services.media_v2.equalizer.audio_device import DefaultAudioOutputService
+from core.services.media_v2.equalizer.config import validate_gains
 from core.services.media_v2.equalizer.controller import EqualizerApoController
 from core.services.media_v2.qobjects import is_valid_qobject, option_property
 from core.services.media_v2.stereo_test import StereoTestService
@@ -101,7 +102,7 @@ class MediaEqualizer(QObject):
         "custom_bands",
         "QVariantList",
         store="options",
-        transform=lambda value: [int(item) for item in _values(value)],
+        transform=_values,
         on_change=None,
     )
     apoEnabled = option_property("enabled", bool, store="options", on_change=None)
@@ -136,6 +137,17 @@ class MediaEqualizer(QObject):
     def start(self) -> None:
         if self._apo is not None:
             return
+        preset = self.options["preset"]
+        try:
+            bands = self._bands(preset)
+        except KeyError, TypeError, ValueError, OverflowError:
+            self._status = self._apply_text = "Invalid equalizer preset"
+            self._status_detail = "Choose a known preset or supply ten Custom gains between -12 and +12 dB."
+            self._apply_visible = True
+            self.changed.emit()
+            return
+        self._apply_visible = False
+        self._status_detail = ""
         self._apo = apo = self._make_controller(self._controller_options())
         self._apo_ref[0] = apo
         self._preset = self._caption = self.options["preset"]
@@ -144,7 +156,7 @@ class MediaEqualizer(QObject):
         apo.draft_changed.connect(self._sync)
         apo.draft_changed.connect(self.syncAudio)
         self._status = "" if apo.enabled else "Visual only — Equalizer APO disabled"
-        apo.start(self._bands(self._preset))
+        apo.start(bands)
         self._sync()
         self.syncAudio()
 
@@ -156,7 +168,7 @@ class MediaEqualizer(QObject):
 
     def _bands(self, name: str) -> tuple[float, ...]:
         values = self.options["custom_bands"] if name == "Custom" else PRESETS[name]
-        return tuple(float(value) for value in values)
+        return validate_gains(values)
 
     @property
     def controller(self) -> EqualizerApoController | None:
@@ -239,7 +251,11 @@ class MediaEqualizer(QObject):
         apo = self._apo
         if apo is None or (name != "Custom" and name not in PRESETS):
             return False
-        values = self._bands(name)
+        try:
+            values = self._bands(name)
+        except TypeError, ValueError, OverflowError:
+            self._on_status("Invalid custom bands", "Supply ten gains between -12 and +12 dB.")
+            return False
         self._edited = None
         self._preset = name
         accepted = apo.apply_preset(values)
@@ -272,7 +288,7 @@ class MediaEqualizer(QObject):
 
     def _edit(self, index: int, value: float, down: bool, expected: object | None) -> bool:
         apo = self._apo
-        if apo is None or not self._page_active:
+        if apo is None or not self._page_active or not 0 <= index < len(self._held) or not -12 <= value <= 12:
             return False
         curve = list(apo.editing_gains)
         curve[index] = value
@@ -294,9 +310,9 @@ class MediaEqualizer(QObject):
         edited, self._edited = self._edited, None
         self._drag_has_edited = False
         apo = self._apo
-        if apo is None:
+        if apo is None or not 0 <= index < len(self._held):
             return value
-        if self._page_active and edited is not None and edited[0] == index:
+        if self._page_active and edited is not None and edited[0] == index and -12 <= value <= 12:
             self._edit(index, float(round(value)), False, edited[1])
         self._sync_selection()
         self._sync()

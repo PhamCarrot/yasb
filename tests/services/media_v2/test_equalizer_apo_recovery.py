@@ -285,3 +285,108 @@ def test_stock_diagnostics_do_not_hide_later_external_filters(tmp_path: Path) ->
     assert "existing filters detected" in later.status
     assert parent.read_text() == custom
     assert (config / apo.BACKUP_FILENAME).read_bytes() == backup
+
+
+@pytest.mark.parametrize(
+    "inside",
+    [
+        "",
+        "# " + INCLUDE_LINE,
+        "Include: other.txt",
+        "Include: sub/" + apo.MANAGED_FILENAME,
+        INCLUDE_LINE + "\n" + INCLUDE_LINE,
+    ],
+)
+@pytest.mark.parametrize("manage", [False, True])
+def test_broken_include_never_reports_saved(tmp_path: Path, inside: str, manage: bool) -> None:
+    config = tmp_path / "config"
+    config.mkdir()
+    parent = config / "config.txt"
+    parent.write_text(BLOCK.replace(INCLUDE_LINE, inside))
+    before = parent.read_bytes()
+    result = EqualizerApoConfigManager(Registry(tmp_path)).apply(
+        GAINS, OUTPUT, MediaEqualizerApoConfig(manage_include=manage)
+    )
+    assert not result.applied and "setup required" in result.status
+    assert parent.read_bytes() == before and not (config / apo.MANAGED_FILENAME).exists()
+
+
+@pytest.mark.parametrize("failure", ["device", "leaf", "parent", "preamp", "duplicate", "wrong_path"])
+def test_failed_setup_preserves_both_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
+    config = tmp_path / "config"
+    config.mkdir()
+    parent, target = config / "config.txt", config / apo.MANAGED_FILENAME
+    stock = (
+        "Preamp: -6 dB\nInclude: example.txt\nGraphicEQ: "
+        + "; ".join(f"{frequency} 0" for frequency in apo_config._STOCK_GRAPHIC_FREQS)
+        + "\n"
+    )
+    parent.write_text(
+        BLOCK + INCLUDE_LINE
+        if failure == "duplicate"
+        else "Include: sub/" + apo.MANAGED_FILENAME
+        if failure == "wrong_path"
+        else stock
+    )
+    target.write_bytes(b"preserve original")
+    before = parent.read_bytes()
+    write = apo.atomic_write_text
+
+    def deny(path: Path, text: str, encoding: str = "utf-8") -> None:
+        if (failure == "leaf" and path == target) or (failure == "parent" and path == parent):
+            raise PermissionError("injected")
+        write(path, text, encoding)
+
+    monkeypatch.setattr(apo_config, "atomic_write_text", deny)
+    opts = MediaEqualizerApoConfig(manage_include=True, auto_preamp=False, preamp_db=24 if failure == "preamp" else 0)
+    output = AudioOutputState("", "", "") if failure == "device" else OUTPUT
+    assert not EqualizerApoConfigManager(Registry(tmp_path)).apply(GAINS, output, opts).applied
+    assert parent.read_bytes() == before
+    assert target.read_bytes() == b"preserve original"
+
+
+@pytest.mark.parametrize("preamp", [-25, 13, float("nan"), float("inf")])
+def test_invalid_manual_preamp_is_rejected(preamp: float) -> None:
+    with pytest.raises(ValueError, match="preamp"):
+        apo.render_managed_config(GAINS, OUTPUT.endpoint_guid, auto_preamp=False, preamp_db=preamp)
+
+
+def test_include_can_use_absolute_path_to_same_target(tmp_path: Path) -> None:
+    folder = tmp_path / "config"
+    folder.mkdir()
+    target = folder / apo.MANAGED_FILENAME
+    parent = folder / "config.txt"
+    parent.write_text(BLOCK.replace(INCLUDE_LINE, f'Include: "{target}"'))
+    original = parent.read_bytes()
+    assert EqualizerApoConfigManager(Registry(tmp_path)).apply(GAINS, OUTPUT, MediaEqualizerApoConfig()).applied
+    assert parent.read_bytes() == original and target.exists()
+
+
+def test_invalid_endpoint_cannot_create_setup_files(tmp_path: Path) -> None:
+    folder = tmp_path / "config"
+    folder.mkdir()
+    parent = folder / "config.txt"
+    parent.write_text("# existing")
+    opts = MediaEqualizerApoConfig(manage_include=True)
+    device = AudioOutputState("test", "{" + "-" * 36 + "}", "bad")
+    assert not EqualizerApoConfigManager(Registry(tmp_path)).apply(GAINS, device, opts).applied
+    assert list(folder.iterdir()) == [parent]
+
+
+def test_external_parent_edit_aborts_first_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "config"
+    folder.mkdir()
+    parent = folder / "config.txt"
+    parent.write_text("# existing")
+    target = folder / apo.MANAGED_FILENAME
+    write = apo.atomic_write_text
+
+    def edit_during_write(path: Path, text: str, encoding: str = "utf-8") -> None:
+        write(path, text, encoding)
+        if path == target:
+            parent.write_text("# external change")
+
+    monkeypatch.setattr(apo_config, "atomic_write_text", edit_during_write)
+    opts = MediaEqualizerApoConfig(manage_include=True)
+    assert not EqualizerApoConfigManager(Registry(tmp_path)).apply(GAINS, OUTPUT, opts).applied
+    assert parent.read_text() == "# external change" and not target.exists()

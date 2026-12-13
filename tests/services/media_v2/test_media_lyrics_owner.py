@@ -555,3 +555,35 @@ def test_finished_on_closed_reply_never_reads_or_warns(run_loop: Callable[[Await
             await close(service)
 
     run_loop(run())
+
+
+def test_deferred_abort_keeps_new_provider_and_credentials(run_loop: Callable[[Awaitable[None]], None]) -> None:
+    async def run() -> None:
+        manager = DeferredAbortManager()
+        service = LyricsService(manager=manager, providers=("lrclib",))
+        try:
+            service.watch("view", LyricsQuery("first", "artist"))
+            old = manager.reply
+            assert old is not None and old.url().host() == "lrclib.net"
+            service.unwatch("view")
+            assert old.aborted
+            service.configure(
+                providers=("musixmatch",),
+                credentials={"musixmatch": "fixture"},
+                spacing_ms=200,
+                timeout_ms=1250,
+                prefer_word_timed=True,
+            )
+            service.watch("view", LyricsQuery("second", "artist"))
+            service.configure(providers=("netease",), spacing_ms=500, timeout_ms=5000)
+            old.acknowledge()
+            await until(lambda: manager.reply is not old)
+            new = manager.reply
+            assert new is not None and new.url().host() == "api.musixmatch.com"
+            assert parse_qs(new.url().query())["apikey"] == ["fixture"]
+            assert service._timeout.interval() == 1250
+            assert service._job is not None and service._job.prefer_word_timed
+        finally:
+            await close(service)
+
+    run_loop(run())

@@ -55,3 +55,12 @@ def test_panel_nudges_the_playing_track_and_the_bar_line_follows(qapp: QGuiAppli
     assert panel.property("offsetMs") == 0 and [move for move in moves if move][:2] == [100, 200]
     panel.shutdown()
     line.shutdown()
+
+
+def test_loading_offsets_enforces_limits_and_keeps_other_valid_tracks(tmp_path: Path) -> None:
+    import json
+
+    file = tmp_path / "offsets.json"
+    query = LyricsQuery("Song", "Artist")
+    file.write_text(json.dumps({offsets_module.offset_key(query): 123456, "invalid": "bad", "infinite": float("inf")}))
+    assert LyricsOffsets(file).get(query) == offsets_module.LIMIT_MS

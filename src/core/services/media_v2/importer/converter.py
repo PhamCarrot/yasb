@@ -1,7 +1,9 @@
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 import yaml
@@ -21,6 +23,7 @@ from core.services.media_v2.importer.styles import (
     first_family,
     pixels,
     qproperty_rows,
+    read_styles,
     styled_rows,
 )
 from core.services.media_v2.importer.visualizer_schema_v2 import AudioVisualizerConfig
@@ -333,9 +336,9 @@ def placements(config: dict[str, Any], names: set[str]) -> list[str]:
 def convert(config_dir: Path) -> tuple[dict[str, str], list[str]]:
     config = _mapping(yaml.safe_load((config_dir / "config.yaml").read_text(encoding="utf-8")))
     styles = config_dir / "styles.css"
-    sheet = StyleSheet(styles.read_text(encoding="utf-8")) if styles.is_file() else None
-    files: dict[str, str] = {}
     report: list[str] = []
+    sheet = StyleSheet(read_styles(styles, report)) if styles.is_file() else None
+    files: dict[str, str] = {}
     candidates: list[tuple[str, str, dict[str, Any], list[str]]] = []
     for name, value in _mapping(config.get("widgets")).items():
         entry = _mapping(value)
@@ -357,20 +360,73 @@ def convert(config_dir: Path) -> tuple[dict[str, str], list[str]]:
     return files, report
 
 
+def _check_settings(files: dict[str, str]) -> None:
+    from PyQt6.QtCore import QUrl
+    from PyQt6.QtGui import QGuiApplication
+    from PyQt6.QtQml import QQmlComponent, QQmlEngine
+
+    from core.qml_types import register_qml_types
+    from settings import QML_IMPORT_PATH
+
+    app = QGuiApplication.instance() or QGuiApplication([])
+    register_qml_types()
+    engine = QQmlEngine(app)
+    engine.addImportPath(QML_IMPORT_PATH)
+    try:
+        for widget, text in files.items():
+            component = QQmlComponent(engine)
+            component.setData(text.encode(), QUrl(f"{widget}.qml"))
+            if not component.isReady():
+                errors = ", ".join(error.toString() for error in component.errors())
+                raise ValueError(f"Invalid {widget} settings: {errors}")
+    finally:
+        engine.deleteLater()
+
+
 def write(files: dict[str, str], output: Path) -> list[Path]:
     from core.addons.operations import write_manifest
-    from core.widget_files import builtin_manifests
+    from core.widget_files import MANIFEST, builtin_manifests
 
+    if not files:
+        return []
+    _check_settings(files)
+    manifests = builtin_manifests()
+    output.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
-    for widget, text in files.items():
-        folder = output / widget
-        folder.mkdir(parents=True, exist_ok=True)
-        target = folder / f"{widget}.qml"
-        if target.exists():
-            target.replace(folder / f"{widget}.qml.bak")
-        target.write_text(text, encoding="utf-8")
-        write_manifest(folder, builtin_manifests()[widget])
-        written.append(target)
+    with TemporaryDirectory(dir=output) as tmp:
+        replacements: list[tuple[Path, Path]] = []
+        for widget, text in files.items():
+            folder, stage = output / widget, Path(tmp) / widget
+            stage.mkdir()
+            target = folder / f"{widget}.qml"
+            (stage / target.name).write_text(text, encoding="utf-8")
+            write_manifest(stage, manifests[widget])
+            if target.exists():
+                backup = target.with_suffix(".qml.bak")
+                shutil.copy2(target, stage / backup.name)
+                replacements.append((stage / backup.name, backup))
+            replacements.extend([(stage / MANIFEST, folder / MANIFEST), (stage / target.name, target)])
+            written.append(target)
+
+        # The active files stay in place through staging. Keep rollback copies
+        # of older backups and manifests as well as both widgets.
+        replaced: list[tuple[Path, Path | None]] = []
+        try:
+            for staged, destination in replacements:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                previous = None
+                if destination.exists():
+                    previous = staged.with_suffix(staged.suffix + ".previous")
+                    shutil.copy2(destination, previous)
+                staged.replace(destination)
+                replaced.append((destination, previous))
+        except OSError:
+            for destination, previous in reversed(replaced):
+                if previous is None:
+                    destination.unlink(missing_ok=True)
+                else:
+                    previous.replace(destination)
+            raise
     return written
 
 

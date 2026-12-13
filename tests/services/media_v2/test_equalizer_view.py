@@ -294,3 +294,67 @@ def test_stereo_test_lazy_lifecycle_and_unavailable_device(
             EqualizerApoWriter.close_shared()
 
     asyncio.run(run_unavailable())
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_cold_start_preserves_saved_graphic_curve(tmp_path: Path, qapp: QGuiApplication, valid: bool) -> None:
+    from core.services.media_v2.equalizer import render_managed_config
+
+    async def run() -> None:
+        manager, output = manager_at(tmp_path), Output()
+        target = Path(manager.target_key())
+        saved = (4.0, -2.5) + (0.0,) * 8
+        payload = render_managed_config(saved, output.state.endpoint_guid).encode()
+        target.write_bytes(payload if valid else payload + b"Filter: custom\n")
+        before = target.read_bytes()
+        view = OwnedEqualizer(manager, output)
+        view.start()
+        try:
+            await settled(qapp, writer_of(view))
+            assert target.read_bytes() == before
+            assert view.controller is not None
+            if not valid:
+                assert view.controller.write_failed and view.applyText == "Retry"
+                target.write_bytes(payload)
+                view.applyAction()
+                await settled(qapp, writer_of(view))
+            assert view.controller.applied_gains == view.controller.gains == saved
+            assert view.caption == "Custom"
+        finally:
+            view.shutdown()
+            EqualizerApoWriter.close_shared()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("preset,bands", [("Unknown", [0] * 10), ("Custom", [1, 2]), ("Custom", [13] * 10)])
+def test_bad_startup_preset_reports_error_without_writing(
+    tmp_path: Path, qapp: QGuiApplication, preset: str, bands: list[int]
+) -> None:
+    manager = manager_at(tmp_path)
+    view = OwnedEqualizer(manager, Output(), initialPreset=preset, customBands=bands)
+    try:
+        view.start()
+        assert "Invalid" in view.status and view.applyVisible and not view.applyEnabled
+        assert not Path(manager.target_key()).exists()
+    finally:
+        view.shutdown()
+        EqualizerApoWriter.close_shared()
+
+
+def test_invalid_band_events_do_not_edit_or_throw(tmp_path: Path, qapp: QGuiApplication) -> None:
+    async def run() -> None:
+        view = OwnedEqualizer(manager_at(tmp_path), Output())
+        try:
+            view.start()
+            view.setPageActive(True)
+            await settled(qapp, writer_of(view))
+            for index, value in [(-1, 5.0), (10, 1.0), (0, float("nan")), (1, 15.0)]:
+                assert not view.editBand(index, value, True)
+                view.releaseBand(index, value)
+            assert view.controller is not None and not view.controller.has_draft
+        finally:
+            view.shutdown()
+            EqualizerApoWriter.close_shared()
+
+    asyncio.run(run())

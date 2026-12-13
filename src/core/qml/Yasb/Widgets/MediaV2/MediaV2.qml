@@ -262,6 +262,7 @@ Item {
 
         // The bar: barStyle is "standard", "minimal", "ambient" or "mini", infoMode "duration" or "artist"
         property bool hideEmpty: false
+        property bool compact: false
         property string barStyle: "standard"
         property string infoMode: "duration"
         property int maxLabelWidth: 120
@@ -390,7 +391,7 @@ Item {
 
 
         property bool hideEmpty: settings.hideEmpty
-        property bool compact: false
+        property bool compact: settings.compact
         property string layout: settings.barStyle
         property string barStyle: settings.barStyle
         property string infoMode: settings.infoMode

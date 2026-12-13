@@ -4,6 +4,7 @@ Rows = list[tuple[str, Any]]
 
 TOP = {
     "hideEmpty": "hideEmpty",
+    "compact": "compact",
     "infoMode": "infoMode",
     "textWidth": "maxLabelWidth",
     "showArtwork": "showThumbnail",

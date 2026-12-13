@@ -45,6 +45,9 @@ class LyricsState:
 class _Job:
     request: LyricsRequest
     generation: int
+    spacing: float
+    timeout_ms: int
+    prefer_word_timed: bool
     attempt: int = 0
     ready_at: float = 0
     # "search" looks for a word-timed replacement after publishing a result;
@@ -130,6 +133,9 @@ class LyricsService(QObject):
     ) -> None:
         super().__init__(QCoreApplication.instance())
         self._disk = disk
+        self._pending_saves: OrderedDict[LyricsQuery, LyricsState] = OrderedDict()
+        self._saving = False
+        self._configured_timeout: int | None = None
         self._manager = manager or QNetworkAccessManager(self)
         self._spacing = max(200, spacing_ms) / 1000
         self._providers = self._normalize_providers(providers)
@@ -184,11 +190,10 @@ class LyricsService(QObject):
         prefer_word_timed: bool = False,
     ) -> None:
         """Apply lookup options before a new demand is watched."""
-        if self._reply is not None or self._parsing:
-            return
         self._providers = self._normalize_providers(providers)
         self._spacing = max(200, spacing_ms) / 1000
-        self._timeout.setInterval(max(1000, timeout_ms))
+        # Changing an active timer's interval would restart the previous lookup.
+        self._configured_timeout = max(1000, timeout_ms)
         self._credentials = dict(credentials or {})
         self._prefer_word_timed = prefer_word_timed
 
@@ -209,6 +214,15 @@ class LyricsService(QObject):
             stage=stage,
             providers=self._providers,
             credentials=cast(tuple[tuple[Provider, str], ...], credentials),
+        )
+
+    def _new_job(self, request: LyricsRequest) -> _Job:
+        return _Job(
+            request,
+            self._counter,
+            self._spacing,
+            self._configured_timeout or self._timeout.interval(),
+            self._prefer_word_timed,
         )
 
     def state(self, query: LyricsQuery) -> LyricsState:
@@ -254,10 +268,14 @@ class LyricsService(QObject):
             else:
                 self._states[query] = cached.state if cached is not None else self._initial_state(query)
             if cached is None and stored is None and query.artist:
-                self._queue[query] = _Job(self._request_for(query), self._counter)
+                self._queue[query] = self._new_job(self._request_for(query))
             elif cached is not None and cached.resume is not None and query.artist and self._prefer_word_timed:
                 # The last view left during a word-timed search; finish it once.
-                self._queue[query] = _Job(cached.resume, self._counter, upgrade="resumed")
+                fresh = self._request_for(query)
+                resume = cached.resume
+                if (resume.providers, resume.credentials) != (fresh.providers, fresh.credentials):
+                    resume = fresh
+                self._queue[query] = replace(self._new_job(resume), upgrade="resumed")
                 self._remember(query, None)
         self.changed.emit(query)
         self._pump()
@@ -286,7 +304,7 @@ class LyricsService(QObject):
         self._generations[query] = self._counter
         self._states[query] = self._initial_state(query)
         if query.artist:
-            self._queue[query] = _Job(self._request_for(query), self._counter)
+            self._queue[query] = self._new_job(self._request_for(query))
         if self._job is not None and self._job.request.query == query and self._reply is not None:
             self._reply.abort()
         self.changed.emit(query)
@@ -312,7 +330,7 @@ class LyricsService(QObject):
                 self._queue.pop(query)
                 continue
             ready = max(
-                job.ready_at, self._last_finished + self._spacing, self._blocked_until.get(job.request.provider, 0)
+                job.ready_at, self._last_finished + job.spacing, self._blocked_until.get(job.request.provider, 0)
             )
             if ready <= now:
                 selected = self._queue.pop(query)
@@ -336,7 +354,7 @@ class LyricsService(QObject):
         request.setAttribute(
             QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.SameOriginRedirectPolicy
         )
-        request.setTransferTimeout(8000)
+        request.setTransferTimeout(job.timeout_ms)
         self._job = job
         self._buffer.clear()
         self._reply_failure = ""
@@ -351,7 +369,7 @@ class LyricsService(QObject):
         reply.setReadBufferSize(MAX_BYTES + 1)
         reply.readyRead.connect(lambda: self._read(reply))
         reply.finished.connect(lambda: self._finished(reply, job))
-        self._timeout.start()
+        self._timeout.start(job.timeout_ms)
 
     def _read(self, reply: QNetworkReply) -> None:
         if reply is not self._reply or not reply.isOpen():
@@ -476,12 +494,12 @@ class LyricsService(QObject):
             return
         following = (
             job.request.fallback()
-            if self._prefer_word_timed and not document.word_synced and not document.instrumental
+            if job.prefer_word_timed and not document.word_synced and not document.instrumental
             else None
         )
         self._publish(job, LyricsState("ready", document), resume=following)
-        if following is not None:
-            self._queue[job.request.query] = _Job(following, job.generation, upgrade="search")
+        if following is not None and self._wanted(job):
+            self._enqueue(replace(job, upgrade="search"), following)
 
     def _publish(self, job: _Job, state: LyricsState, *, resume: LyricsRequest | None = None) -> None:
         if not self._wanted(job):
@@ -512,14 +530,27 @@ class LyricsService(QObject):
             ttl = 1800 if state.status == "ready" else 30
             self._cache[query] = _Cached(state, time.monotonic() + ttl, weight, resume)
             self._cache_bytes += weight
-        disk = self._disk
-        if disk is not None and state.status in ("ready", "missing"):
-            run_in_worker(
-                partial(disk.save, query, state.status, state.document, state.detail),
-                lambda _result, _failure: None,
-                "Could not save lyrics to the cache",
-            )
+        if self._disk is not None and state.status in ("ready", "missing"):
+            self._pending_saves[query] = state
+            self._save_next()
         self.changed.emit(query)
+
+    def _save_next(self) -> None:
+        # Keep disk replacement and trimming in publication order. Pending
+        # word-timed upgrades supersede plain results that haven't started.
+        if self._saving or not self._pending_saves or self._disk is None:
+            return
+        query, state = self._pending_saves.popitem(last=False)
+        self._saving = True
+        run_in_worker(
+            partial(self._disk.save, query, state.status, state.document, state.detail),
+            self._saved,
+            "Could not save lyrics to the cache",
+        )
+
+    def _saved(self, _result: object, _failure: str) -> None:
+        self._saving = False
+        self._save_next()
 
     def shutdown(self) -> None:
         if self._closed:

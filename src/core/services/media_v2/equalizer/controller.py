@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -313,7 +314,11 @@ class EqualizerApoController(QObject):
             writer.queue(self._target, applied.gains, self._output, self._manager, applied.options)
             self._on_owner_changed(self._target, force=True)
         else:
-            if writer is not None and getattr(self.apo_options, "processor", "graphic_eq") == "native":
+            if writer is not None and (
+                self._native_profile is not None
+                or self._target.startswith("unresolved:")
+                or Path(self._target).exists()
+            ):
                 self._editing_gains = validate_gains(gains)
                 self._queue_write(restore=True)
             else:

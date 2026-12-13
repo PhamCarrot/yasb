@@ -135,8 +135,23 @@ Item {
 
     Component.onCompleted: settled = true
 
+    function needsPlayer(action: string): bool {
+        return action === "play_pause" || action === "previous" || action === "next" || action === "automatic_selection";
+    }
+
+    readonly property bool usesPlayer: settings.showLabel || needsPlayer(settings.onLeft) || needsPlayer(settings.onMiddle)
+        || needsPlayer(settings.onRight) || (settings.keybindings ?? []).some(binding => needsPlayer(binding.action ?? ""))
+
     function runAction(action: string) {
-        if (action.startsWith("exec ")) {
+        if (action === "play_pause")
+            nowPlaying?.playPause();
+        else if (action === "previous")
+            nowPlaying?.previous();
+        else if (action === "next")
+            nowPlaying?.next();
+        else if (action === "automatic_selection")
+            nowPlaying?.automaticSelection();
+        else if (action.startsWith("exec ")) {
             const line = action.slice(5).trim();
             if (shortcuts.run(line.split(/\s+/)[0]))
                 return;
@@ -187,7 +202,7 @@ Item {
     }
 
     Instantiator {
-        model: audioVisualizer.settings.showLabel ? 1 : 0
+        model: audioVisualizer.usesPlayer ? 1 : 0
         delegate: NowPlaying {}
         onObjectAdded: (index, object) => audioVisualizer.nowPlaying = object as NowPlaying
         onObjectRemoved: audioVisualizer.nowPlaying = null

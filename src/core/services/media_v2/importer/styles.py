@@ -1,10 +1,43 @@
 import re
 from collections.abc import Callable, Iterable
+from pathlib import Path
 from typing import Any
 
 from PyQt6.QtGui import QColor
 
 Rows = list[tuple[str, Any]]
+
+
+def read_styles(path: Path, report: list[str]) -> str:
+    """YASB 2 resolves imports from the main stylesheet directory."""
+    root = path.parent.resolve()
+    seen: set[Path] = set()
+
+    def expand(file: Path) -> str:
+        try:
+            file = file.resolve()
+            if file in seen or not file.is_relative_to(root):
+                report.append(f"Skipped repeated or external stylesheet {file}")
+                return ""
+            seen.add(file)
+            text = re.sub(r"/\*.*?\*/", "", file.read_text(encoding="utf-8-sig"), flags=re.S)
+        except (OSError, ValueError) as error:
+            report.append(f"Skipped stylesheet {file} ({error})")
+            return ""
+
+        def include(match: re.Match[str]) -> str:
+            name = match[1].strip()
+            if name.lower().startswith("url(") and name.endswith(")"):
+                name = name[4:-1].strip()
+            name = name.strip("'\"")
+            if not name or ":" in name or Path(name).anchor:
+                report.append(f"Skipped non-local stylesheet {name}")
+                return ""
+            return expand(root / name)
+
+        return re.sub(r"@import\s+([^;{}]+);", include, text, flags=re.I)
+
+    return expand(path)
 
 
 class StyleSheet:
@@ -17,7 +50,10 @@ class StyleSheet:
             for part in body.split(";"):
                 name, _, value = part.partition(":")
                 if value.strip():
-                    declarations[name.strip().lower()] = value.strip()
+                    # CSS uses RRGGBBAA. QML and the YAML options use AARRGGBB.
+                    declarations[name.strip().lower()] = re.sub(
+                        r"#([0-9a-fA-F]{6})([0-9a-fA-F]{2})\b", r"#\2\1", value.strip()
+                    )
             for selector in selectors.split(","):
                 normal = " ".join(selector.split())
                 if normal == ":root":
@@ -50,17 +86,24 @@ def color(value: str | None) -> str | None:
     match = re.fullmatch(r"rgba?\(([^)]*)\)", value.replace(" ", ""), re.I)
     if match:
         parts = match[1].split(",")
-        channels = [int(float(part)) for part in parts[:3]]
-        alpha = 255
-        if len(parts) > 3:
-            raw = parts[3]
-            alpha = (
-                round(float(raw[:-1]) * 2.55)
-                if raw.endswith("%")
-                else round(float(raw) * 255)
-                if float(raw) <= 1 and "." in raw
-                else int(float(raw))
-            )
+        if len(parts) not in (3, 4):
+            return None
+        try:
+            channels = [int(float(part)) for part in parts[:3]]
+            alpha = 255
+            if len(parts) > 3:
+                raw = parts[3]
+                alpha = (
+                    round(float(raw[:-1]) * 2.55)
+                    if raw.endswith("%")
+                    else round(float(raw) * 255)
+                    if float(raw) <= 1 and "." in raw
+                    else int(float(raw))
+                )
+        except ValueError, OverflowError:
+            return None
+        if any(not 0 <= channel <= 255 for channel in channels):
+            return None
         parsed = QColor(channels[0], channels[1], channels[2], max(0, min(255, alpha)))
     else:
         word = value.split()[-1] if value.split() else value

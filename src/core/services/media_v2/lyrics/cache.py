@@ -1,7 +1,9 @@
 import hashlib
 import json
 import logging
+import tempfile
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -68,7 +70,10 @@ class LyricsDiskCache:
     def load(self, query: LyricsQuery) -> tuple[Literal["ready", "missing"], LyricsDocument | None, str] | None:
         file = self._file(query)
         try:
-            data = cast(dict[str, Any], json.loads(file.read_text(encoding="utf-8")))
+            raw: object = json.loads(file.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ValueError("Expected a JSON object")
+            data = cast(dict[str, Any], raw)
             if data.get("version") != VERSION or float(data["expires"]) <= self.clock():
                 file.unlink(missing_ok=True)
                 return None
@@ -77,11 +82,12 @@ class LyricsDiskCache:
             if status not in ("ready", "missing") or (status == "ready") != (document is not None):
                 return None
             return status, document, str(data.get("detail", ""))
-        except FileNotFoundError:
+        except OSError:
             return None
-        except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+        except (ValueError, KeyError, TypeError, IndexError, OverflowError, RecursionError) as error:
             logging.warning("Ignoring an unreadable lyrics cache entry %s: %s", file.name, error)
-            file.unlink(missing_ok=True)
+            with suppress(OSError):
+                file.unlink(missing_ok=True)
             return None
 
     def save(self, query: LyricsQuery, status: str, document: LyricsDocument | None, detail: str) -> None:
@@ -96,15 +102,19 @@ class LyricsDiskCache:
             "document": _payload(document) if document is not None else None,
         }
         file = self._file(query)
-        temp = file.with_name(f"{file.name}.tmp")
+        temp: Path | None = None
         try:
             self.folder.mkdir(parents=True, exist_ok=True)
-            temp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.folder, delete=False) as handle:
+                temp = Path(handle.name)
+                json.dump(data, handle, ensure_ascii=False, separators=(",", ":"))
             temp.replace(file)
             self.trim()
         except OSError as error:
             logging.warning("Could not save lyrics to the cache: %s", error)
-            temp.unlink(missing_ok=True)
+            if temp is not None:
+                with suppress(OSError):
+                    temp.unlink(missing_ok=True)
 
     def trim(self) -> None:
         entries = sorted(
